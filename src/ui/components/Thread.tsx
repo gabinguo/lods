@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Comment } from '../../types'
 import { CommentBox } from './CommentBox'
 
@@ -17,15 +17,46 @@ const ago = (t: number) => {
   return `${Math.floor(s / 86400)}d ago`
 }
 
+const where = (c: Comment) => (c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`)
+
 export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
   const [mode, setMode] = useState<'view' | 'edit' | 'reply'>('view')
   const resolved = c.status === 'resolved'
   const draft = c.status === 'draft'
+  // A settled thread is history: it should not keep taking up the diff. Still
+  // collapsible by hand, because a long thread you have read is in the way too.
+  const [collapsed, setCollapsed] = useState(resolved)
+
+  // Resolving folds the thread away; reopening brings it back.
+  useEffect(() => setCollapsed(resolved), [resolved])
+
+  if (collapsed) {
+    return (
+      <div
+        className={`thread collapsed ${resolved ? 'resolved' : ''} ${draft ? 'draft' : ''}`}
+        id={`comment-${c.id}`}
+        onClick={() => setCollapsed(false)}
+        title="Show this comment"
+      >
+        <button className="thread-toggle" aria-label="Show this comment">▸</button>
+        <span className="dim">{where(c)}</span>
+        <span className="summary">{c.body}</span>
+        {c.replies.length > 0 && <span className="dim">{c.replies.length} {c.replies.length === 1 ? 'reply' : 'replies'}</span>}
+        {draft && <span className="tag draft-tag">draft</span>}
+        {resolved && <span className="tag">resolved</span>}
+      </div>
+    )
+  }
 
   return (
     <div className={`thread ${resolved ? 'resolved' : ''} ${draft ? 'draft' : ''}`} id={`comment-${c.id}`}>
       <div className="msg">
-        <div className="meta"><b>you</b> <span className="dim">{c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`}</span> <span className="dim">{ago(c.createdAt)}</span>{draft && <span className="tag draft-tag">draft</span>}{resolved && <span className="tag">resolved</span>}</div>
+        <div className="meta">
+          <button className="thread-toggle" onClick={() => setCollapsed(true)} title="Hide this comment" aria-label="Hide this comment">▾</button>
+          <b>you</b> <span className="dim">{where(c)}</span> <span className="dim">{ago(c.createdAt)}</span>
+          {draft && <span className="tag draft-tag">draft</span>}
+          {resolved && <span className="tag">resolved</span>}
+        </div>
         {mode === 'edit' ? (
           <CommentBox initial={c.body} submitLabel="Save" onSubmit={(body) => { onUpdate(c.id, { body }); setMode('view') }} onCancel={() => setMode('view')} />
         ) : (

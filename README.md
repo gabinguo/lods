@@ -155,6 +155,10 @@ does the same without dragging, and `c` comments on whatever is selected.
 The comment box says what it will attach to, the thread is labelled with the
 range, and the export quotes every line of it.
 
+Threads fold to a single line: click the chevron to hide one you have read, or
+the line itself to bring it back. Resolving a thread folds it away
+automatically, and reopening unfolds it.
+
 A new comment is a **draft**: yours alone, dashed border, hidden from the
 markdown export. Press `S` to submit the review and publish every draft at once,
 the way you send one round of feedback instead of a stream of half-thoughts.

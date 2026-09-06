@@ -155,3 +155,12 @@ button.mini { padding: 0 5px; font-size: 11px; margin-left: auto; }
 .range-comment:hover { filter: brightness(1.1); }
 
 .expand-file { padding: 0 6px; font-size: 11px; }
+
+/* A comment folded down to one line: enough to know it is there, small enough
+   to read past. */
+.thread.collapsed { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; }
+.thread.collapsed:hover { border-color: var(--dim); }
+.thread.collapsed .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.thread-toggle { padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: 11px; line-height: 1; }
+.thread-toggle:hover { color: var(--fg); background: none; }
+.thread .meta { display: flex; align-items: center; gap: 6px; }
