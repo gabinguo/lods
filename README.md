@@ -42,10 +42,22 @@ surrounding code without leaving the review.
 | `m` | mark a review round |
 | `S` | submit review (publish all drafts) |
 | `?` | help |
-| `⌘`+click | go to definition → opens the **Reference** panel |
+| `⌘`+click | go to definition, or references when already on it |
 | `⌥`+click | find references |
+| right-click | menu: definition, references, copy location |
 | hover | type info |
 | `⌫` / `Esc` | back / close Reference panel |
+
+## Following a symbol
+
+`⌘`+click behaves the way VS Code does: it goes to the definition, and when you
+are already standing on the definition it shows who uses it instead. One gesture
+covers both directions, so there is nothing to remember.
+
+`⌥`+click always asks for references. Right-clicking a symbol opens a menu with
+both, plus copying its `file:line`, which is how you find the gestures in the
+first place. The declaration is labelled in a references list so you can tell it
+apart from the call sites.
 
 ## Change vs Reference
 

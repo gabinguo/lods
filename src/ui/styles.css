@@ -123,3 +123,18 @@ button.mini { padding: 0 5px; font-size: 11px; margin-left: auto; }
 .thread.draft { border-style: dashed; border-color: var(--mod); }
 .tag.draft-tag { color: var(--mod); }
 .submit-review { width: 100%; margin-top: 6px; background: var(--add); border-color: var(--add); color: #fff; font-weight: 600; }
+
+/* Right-click menu on a symbol */
+.symbol-menu {
+  position: fixed; z-index: 60; min-width: 210px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0,0,0,.24);
+}
+.symbol-menu-title { padding: 4px 8px 6px; color: var(--dim); font-size: 11px; border-bottom: 1px solid var(--line); margin-bottom: 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.symbol-menu button {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  width: 100%; padding: 4px 8px; border: 0; border-radius: 5px; background: none; text-align: left;
+}
+.symbol-menu button:hover { background: var(--hl); }
+.symbol-menu kbd { color: var(--dim); font-size: 10px; border-bottom-width: 1px; }

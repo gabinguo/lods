@@ -13,6 +13,7 @@ interface Props {
   onTokenClick: (path: string, line: number, col: number, symbol: string, e: MouseEvent) => void
   onTokenEnter: (path: string, line: number, col: number, el: HTMLElement) => void
   onTokenLeave: () => void
+  onTokenMenu: (at: { path: string; line: number; col: number; symbol: string; x: number; y: number }) => void
 }
 
 /**
@@ -22,7 +23,8 @@ interface Props {
  */
 const MIN_WIDTH = 320
 
-export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClick, onTokenEnter, onTokenLeave }: Props) {
+export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClick, onTokenEnter, onTokenLeave, onTokenMenu }: Props) {
+  const hovered = useRef<{ line: number; col: number; symbol: string } | null>(null)
   const loc = target.locations[target.index]
   const [text, setText] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -98,7 +100,15 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
           ))}
         </ul>
       )}
-      <div className="ref-file">
+      <div
+        className="ref-file"
+        onContextMenu={(e) => {
+          const at = hovered.current
+          if (!at) return
+          e.preventDefault()
+          onTokenMenu({ path: loc.path, ...at, x: e.clientX, y: e.clientY })
+        }}
+      >
         <div className="ref-path mono">{loc.path}:{loc.line}</div>
         {err && <div className="ref-err">{err}<pre>{loc.preview}</pre></div>}
         {text !== null && (
@@ -109,8 +119,14 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
               ...THEME,
               disableFileHeader: true,
               onTokenClick: (p, e) => onTokenClick(loc.path, p.lineNumber, p.lineCharStart, p.tokenText, e),
-              onTokenEnter: (p) => onTokenEnter(loc.path, p.lineNumber, p.lineCharStart, p.tokenElement),
-              onTokenLeave,
+              onTokenEnter: (p) => {
+                hovered.current = { line: p.lineNumber, col: p.lineCharStart, symbol: p.tokenText }
+                onTokenEnter(loc.path, p.lineNumber, p.lineCharStart, p.tokenElement)
+              },
+              onTokenLeave: () => {
+                hovered.current = null
+                onTokenLeave()
+              },
             }}
           />
         )}

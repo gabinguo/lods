@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { FileDiff } from '@pierre/diffs/react'
 import type { AnnotationSide, DiffLineAnnotation, FileDiffMetadata, SelectedLineRange } from '@pierre/diffs'
 import type { Comment } from '../../types'
@@ -16,6 +16,7 @@ export interface SymbolHandlers {
   onTokenClick: (path: string, line: number, col: number, symbol: string, e: MouseEvent) => void
   onTokenEnter: (path: string, line: number, col: number, el: HTMLElement) => void
   onTokenLeave: () => void
+  onTokenMenu: (at: { path: string; line: number; col: number; symbol: string; x: number; y: number }) => void
 }
 
 interface Props extends SymbolHandlers {
@@ -69,6 +70,9 @@ export const FileCard = memo(function FileCard(props: Props) {
   const { file, languages, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
   const [pending, setPending] = useState<Pending | null>(null)
   const [selection, setSelection] = useState<SelectedLineRange | null>(null)
+  // The renderer reports tokens on hover but not on right-click, so remember the
+  // last one: the context menu opens where the pointer already is.
+  const hovered = useRef<{ line: number; col: number; symbol: string } | null>(null)
   const [diags, setDiags] = useState<Diagnostic[]>([])
 
   useEffect(() => {
@@ -140,7 +144,16 @@ export const FileCard = memo(function FileCard(props: Props) {
   }
 
   return (
-    <div className="file" id={`file-${file.name}`}>
+    <div
+      className="file"
+      id={`file-${file.name}`}
+      onContextMenu={(e) => {
+        const at = hovered.current
+        if (!at) return // not over a symbol: leave the browser's own menu alone
+        e.preventDefault()
+        props.onTokenMenu({ path: file.name, ...at, x: e.clientX, y: e.clientY })
+      }}
+    >
       <div>
         <FileDiff<Anno>
           fileDiff={file}
@@ -156,8 +169,15 @@ export const FileCard = memo(function FileCard(props: Props) {
             onLineClick: (l) => props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }),
             onLineSelected: setSelection,
             onTokenClick: (p, e) => p.side === 'additions' && props.onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
-            onTokenEnter: (p) => p.side === 'additions' && props.onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement),
-            onTokenLeave: props.onTokenLeave,
+            onTokenEnter: (p) => {
+              if (p.side !== 'additions') return
+              hovered.current = { line: p.lineNumber, col: p.lineCharStart, symbol: p.tokenText }
+              props.onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement)
+            },
+            onTokenLeave: () => {
+              hovered.current = null
+              props.onTokenLeave()
+            },
           }}
           lineAnnotations={annotations}
           renderHeaderMetadata={() => header}

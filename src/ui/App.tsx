@@ -6,6 +6,7 @@ import { api } from './api'
 import { Sidebar } from './components/Sidebar'
 import { FileCard } from './components/FileCard'
 import { RefPanel } from './components/RefPanel'
+import { SymbolMenu } from './components/SymbolMenu'
 import { useKeys } from './useKeys'
 import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, type Cursor } from './hunkNav'
@@ -283,6 +284,7 @@ export function App() {
                 onTokenClick={sym.tokenClick}
                 onTokenEnter={sym.tokenEnter}
                 onTokenLeave={sym.tokenLeave}
+                onTokenMenu={sym.openMenu}
               />
             ))}
           </Virtualizer>
@@ -298,6 +300,21 @@ export function App() {
           onTokenClick={sym.tokenClick}
           onTokenEnter={sym.tokenEnter}
           onTokenLeave={sym.tokenLeave}
+          onTokenMenu={sym.openMenu}
+        />
+      )}
+      {sym.menu && (
+        <SymbolMenu
+          at={sym.menu}
+          onDefinition={() => {
+            sym.lookup('definition', sym.menu!)
+            sym.closeMenu()
+          }}
+          onReferences={() => {
+            sym.lookup('references', sym.menu!)
+            sym.closeMenu()
+          }}
+          onClose={sym.closeMenu}
         />
       )}
       {sym.hover && (
@@ -322,8 +339,9 @@ export function App() {
               <tr><td><kbd>s</kbd></td><td>split / unified</td></tr>
               <tr><td><kbd>e</kbd></td><td>copy all comments as markdown</td></tr>
               <tr><td><kbd>⌘↵</kbd></td><td>submit comment</td></tr>
-              <tr><td><kbd>⌘</kbd>+click</td><td>go to definition (opens Reference panel)</td></tr>
+              <tr><td><kbd>⌘</kbd>+click</td><td>go to definition, or references when already on it</td></tr>
               <tr><td><kbd>⌥</kbd>+click</td><td>find references</td></tr>
+              <tr><td>right-click</td><td>definition, references, copy location</td></tr>
               <tr><td>hover</td><td>type info</td></tr>
               <tr><td><kbd>⌫</kbd> / <kbd>Esc</kbd></td><td>back / close Reference panel</td></tr>
               <tr><td><kbd>?</kbd></td><td>this help</td></tr>
