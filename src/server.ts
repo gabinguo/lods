@@ -1,4 +1,5 @@
 import { extname, isAbsolute, join, normalize } from 'node:path'
+import { createServer } from 'node:net'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
@@ -230,5 +231,19 @@ export function startServer(opts: { port: number; host: string; clientDir: strin
   const app = createApp(opts)
   return new Promise<number>((resolve) => {
     serve({ fetch: app.fetch, port: opts.port, hostname: opts.host }, (info) => resolve(info.port))
+  })
+}
+
+/**
+ * A port already in use is an everyday mistake, not a crash. The server library
+ * throws its listen error before a handler can be attached, so check first.
+ */
+export function portInUse(port: number, host: string): Promise<boolean> {
+  if (!port) return Promise.resolve(false) // 0 means "any free port"
+  return new Promise((resolve) => {
+    const probe = createServer()
+    probe.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'EADDRINUSE'))
+    probe.once('listening', () => probe.close(() => resolve(false)))
+    probe.listen(port, host)
   })
 }

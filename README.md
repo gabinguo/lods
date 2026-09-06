@@ -17,7 +17,7 @@ Or build and use as a CLI in any repo:
 ```bash
 npm run build
 node dist/cli.js            # review worktree vs HEAD
-node dist/cli.js main       # review every commit since main, plus the worktree
+node dist/cli.js origin/dev # review your branch against origin/dev, plus the worktree
 node dist/cli.js main..dev  # review a range
 ```
 
@@ -86,6 +86,19 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
   Same four operations (definition / references / hover / diagnostics) work for all of them.
 
 Files with no configured language still diff and comment fine; symbol requests return 501 with a hint.
+
+## Reviewing a branch
+
+Name the base as a plain argument. There is no `--` separator; review-lods takes
+a base, not raw git-diff arguments.
+
+```bash
+review-lods origin/dev
+```
+
+The comparison starts at the merge base, so commits that landed on `origin/dev`
+after you branched stay out of your review. The sidebar lists your commits so you
+can read them one at a time, and uncommitted work is included.
 
 ## Changing what you review
 
