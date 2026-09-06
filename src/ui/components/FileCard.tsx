@@ -103,8 +103,10 @@ export const FileCard = memo(function FileCard(props: Props) {
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
   // Reading a whole file beats clicking every "N unmodified lines" separator.
   const [wholeFile, setWholeFile] = useState(false)
-  // Folded by a click on the header: out of the way for now, still unviewed.
-  const [folded, setFolded] = useState(false)
+  // Folded to one line. Marking a file viewed folds it, but the two are
+  // separate: a viewed file can be opened again and stays viewed.
+  const [folded, setFolded] = useState(viewed)
+  useEffect(() => setFolded(viewed), [viewed])
   // The renderer reports tokens on hover but not on right-click, so remember the
   // last one: the context menu opens where the pointer already is.
   const host = useRef<HTMLDivElement>(null)
@@ -186,15 +188,14 @@ export const FileCard = memo(function FileCard(props: Props) {
     </span>
   )
 
-  if (viewed || collapsed || folded) {
-    const state = viewed ? 'is-viewed' : collapsed ? 'is-collapsed' : 'is-folded'
+  if (collapsed || folded) {
     // Clicking the row opens the file again, whatever closed it.
-    const open = () => (folded ? setFolded(false) : collapsed ? props.onExpand() : props.onToggleViewed())
+    const open = () => (folded ? setFolded(false) : props.onExpand())
     return (
-      <div className={`file ${state}`} id={`file-${file.name}`}>
+      <div className={`file ${collapsed ? 'is-collapsed' : 'is-folded'}`} id={`file-${file.name}`}>
         <div className="file-collapsed" onClick={open} title="Click to expand">
           <span className="mono">{file.name}</span>
-          {collapsed && !viewed ? (
+          {collapsed && !folded ? (
             <span className="row">
               <span className="dim">{changedLines.toLocaleString()} changed lines — collapsed to keep the review fast</span>
               <button onClick={(e) => { e.stopPropagation(); props.onExpand() }}>Show anyway</button>

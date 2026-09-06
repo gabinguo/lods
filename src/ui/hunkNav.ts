@@ -18,7 +18,7 @@ const REST = 80
  * like the next one.
  */
 export function jumpHunk(scroller: HTMLElement, dir: 1 | -1, onLand: (c: Cursor) => void, depth = 0) {
-  const cards = [...document.querySelectorAll<HTMLElement>('.file:not(.is-viewed):not(.is-collapsed):not(.is-folded)')]
+  const cards = [...document.querySelectorAll<HTMLElement>('.file:not(.is-collapsed):not(.is-folded)')]
   if (!cards.length || depth > cards.length + 2) return
 
   const top = scroller.getBoundingClientRect().top
