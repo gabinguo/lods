@@ -153,3 +153,5 @@ button.mini { padding: 0 5px; font-size: 11px; margin-left: auto; }
   box-shadow: 0 4px 12px rgba(0,0,0,.25); white-space: nowrap;
 }
 .range-comment:hover { filter: brightness(1.1); }
+
+.expand-file { padding: 0 6px; font-size: 11px; }

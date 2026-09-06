@@ -28,6 +28,10 @@ each file and rebuilds a whole-file diff in the background. That is what makes
 the "N unmodified lines" separators expandable: click one to pull in the
 surrounding code without leaving the review.
 
+When you want the whole file rather than a window onto it, the **Whole file**
+button in the file header shows every line at once. **Changes only** puts it
+back. Shift-clicking a separator also expands that one gap completely.
+
 ## Keys
 
 | key | action |

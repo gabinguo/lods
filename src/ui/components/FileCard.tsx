@@ -101,6 +101,8 @@ export const FileCard = memo(function FileCard(props: Props) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [selection, setSelection] = useState<SelectedLineRange | null>(null)
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
+  // Reading a whole file beats clicking every "N unmodified lines" separator.
+  const [wholeFile, setWholeFile] = useState(false)
   // The renderer reports tokens on hover but not on right-click, so remember the
   // last one: the context menu opens where the pointer already is.
   const host = useRef<HTMLDivElement>(null)
@@ -153,8 +155,24 @@ export const FileCard = memo(function FileCard(props: Props) {
     ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
   ] as DiffLineAnnotation<Anno>[]
 
+  // Only offered once the whole-file diff has loaded; a hunk-only diff has no
+  // unchanged lines to show.
+  const canExpand = !file.isPartial && file.type !== 'deleted'
+
   const header = (
     <span className="row">
+      {canExpand && (
+        <button
+          className="expand-file"
+          onClick={(e) => {
+            e.stopPropagation()
+            setWholeFile((v) => !v)
+          }}
+          title={wholeFile ? 'Show only the changes and their context' : 'Show every line of this file'}
+        >
+          {wholeFile ? 'Changes only' : 'Whole file'}
+        </button>
+      )}
       {inDiff.length > 0 && (
         <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={inDiff.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
           {errors ? `${errors} type error${errors > 1 ? 's' : ''}` : `${inDiff.length} warning${inDiff.length > 1 ? 's' : ''}`}
@@ -204,6 +222,7 @@ export const FileCard = memo(function FileCard(props: Props) {
             diffStyle,
             stickyHeader: true,
             expansionLineCount: 20,
+            expandUnchanged: wholeFile,
             enableGutterUtility: true,
             // Drag or shift-click line numbers to select a range, then comment
             // on all of it — the way a GitLab or GitHub range comment works.
