@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "dev": "concurrently -k \"tsx watch src/cli.ts --no-open -p 4747\" \"vite\"",
-    "build": "tsc -p tsconfig.server.json && vite build",
+    "build": "tsc -p tsconfig.server.json && chmod +x dist/cli.js && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "start": "node dist/cli.js",
     "test": "tsx test.ts",
