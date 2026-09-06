@@ -142,9 +142,13 @@ after round N, rather than the whole diff again. `since:1..2` compares two round
 
 ## Comments
 
-Drag across line numbers, or click one and shift-click another, to select a
-range and comment on all of it. The comment box says what it will attach to, the
-thread is labelled with the range, and the export quotes every line of it.
+To comment on several lines, select them by dragging across the line numbers or
+clicking one and shift-clicking another. A **Comment on lines N–M** button
+appears by the selection. Shift-clicking the `+` in the gutter extends from the
+last one you pressed, and `c` comments on whatever is selected.
+
+The comment box says what it will attach to, the thread is labelled with the
+range, and the export quotes every line of it.
 
 A new comment is a **draft**: yours alone, dashed border, hidden from the
 markdown export. Press `S` to submit the review and publish every draft at once,

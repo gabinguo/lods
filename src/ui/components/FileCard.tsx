@@ -70,9 +70,15 @@ export const FileCard = memo(function FileCard(props: Props) {
   const { file, languages, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
   const [pending, setPending] = useState<Pending | null>(null)
   const [selection, setSelection] = useState<SelectedLineRange | null>(null)
+  const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
   // The renderer reports tokens on hover but not on right-click, so remember the
   // last one: the context menu opens where the pointer already is.
+  const host = useRef<HTMLDivElement>(null)
   const hovered = useRef<{ line: number; col: number; symbol: string } | null>(null)
+  // Where the last comment button was pressed, so shift-clicking a second one
+  // covers everything between. Selecting line numbers works too, but it is a
+  // gesture nobody discovers; this one is on the control you already clicked.
+  const anchor = useRef<{ side: AnnotationSide; line: number } | null>(null)
   const [diags, setDiags] = useState<Diagnostic[]>([])
 
   useEffect(() => {
@@ -91,7 +97,13 @@ export const FileCard = memo(function FileCard(props: Props) {
    * GitLab or GitHub range comment does. Selecting is dragging or shift-clicking
    * line numbers; with no selection it is just the one line.
    */
-  function fromSelection(side: AnnotationSide, line: number): Pending {
+  function fromSelection(side: AnnotationSide, line: number, extend = false): Pending {
+    // Shift-clicking the button extends from the last one pressed.
+    if (extend && anchor.current && anchor.current.side === side && anchor.current.line !== line) {
+      const lo = Math.min(anchor.current.line, line)
+      const hi = Math.max(anchor.current.line, line)
+      return { side, lineNumber: hi, startLine: lo }
+    }
     if (!selection) return { side, lineNumber: line }
     const lo = Math.min(selection.start, selection.end)
     const hi = Math.max(selection.start, selection.end)
@@ -154,7 +166,7 @@ export const FileCard = memo(function FileCard(props: Props) {
         props.onTokenMenu({ path: file.name, ...at, x: e.clientX, y: e.clientY })
       }}
     >
-      <div>
+      <div ref={host}>
         <FileDiff<Anno>
           fileDiff={file}
           options={{
@@ -167,7 +179,16 @@ export const FileCard = memo(function FileCard(props: Props) {
             // on all of it — the way a GitLab or GitHub range comment works.
             enableLineSelection: true,
             onLineClick: (l) => props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }),
-            onLineSelected: setSelection,
+            onLineSelected: (range) => {
+              setSelection(range)
+              // Anchor the range action to the last selected row, so it appears
+              // where the pointer just finished rather than somewhere arbitrary.
+              if (!range || range.start === range.end) return setSelBox(null)
+              const sr = host.current?.querySelector('diffs-container')?.shadowRoot
+              const row = sr?.querySelector<HTMLElement>(`[data-line="${Math.max(range.start, range.end)}"]`)
+              const r = row?.getBoundingClientRect()
+              setSelBox(r ? { x: r.right + 8, y: r.bottom } : null)
+            },
             onTokenClick: (p, e) => p.side === 'additions' && props.onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
             onTokenEnter: (p) => {
               if (p.side !== 'additions') return
@@ -184,11 +205,14 @@ export const FileCard = memo(function FileCard(props: Props) {
           renderGutterUtility={(getHoveredLine) => (
             <button
               className="gutter-add"
-              title="Comment on this line (or press c)"
+              title="Comment on this line · shift-click another to cover a range · or press c"
               aria-label="Comment on this line"
-              onClick={() => {
+              onClick={(e) => {
                 const l = getHoveredLine()
-                if (l) setPending(fromSelection(l.side, l.lineNumber))
+                if (!l) return
+                const next = fromSelection(l.side, l.lineNumber, e.shiftKey)
+                if (!e.shiftKey) anchor.current = { side: l.side, line: l.lineNumber }
+                setPending(next)
               }}
             >
               +
@@ -201,7 +225,7 @@ export const FileCard = memo(function FileCard(props: Props) {
               const span = pen.startLine ? `lines ${pen.startLine}–${pen.lineNumber}` : `line ${pen.lineNumber}`
               return (
                 <CommentBox
-                  heading={`Commenting on ${span}`}
+                  heading={pen.startLine ? `Commenting on ${span}` : `Commenting on ${span} · shift-click another + to extend`}
                   placeholder="Draft a comment… (⌘↵ to save, Esc to cancel)"
                   submitLabel="Add draft"
                   onSubmit={(body) => {
@@ -215,6 +239,7 @@ export const FileCard = memo(function FileCard(props: Props) {
                     })
                     setPending(null)
                     setSelection(null)
+                    anchor.current = null
                   }}
                   onCancel={() => setPending(null)}
                 />
@@ -231,6 +256,19 @@ export const FileCard = memo(function FileCard(props: Props) {
           }}
         />
       </div>
+      {selection && selBox && !pending && selection.start !== selection.end && (
+        <button
+          className="range-comment"
+          style={{ left: selBox.x, top: selBox.y }}
+          onClick={() => {
+            const lo = Math.min(selection.start, selection.end)
+            const hi = Math.max(selection.start, selection.end)
+            setPending({ side: 'additions', lineNumber: hi, startLine: lo })
+          }}
+        >
+          Comment on lines {Math.min(selection.start, selection.end)}–{Math.max(selection.start, selection.end)}
+        </button>
+      )}
     </div>
   )
 })
