@@ -15,6 +15,13 @@ export interface LspServer {
 }
 
 export interface Config {
+  /**
+   * Paths kept out of the review entirely — lockfiles, generated code, vendored
+   * trees. Git pathspec globs, matched from the repository root.
+   */
+  exclude?: string[]
+  /** Files larger than this many changed lines start collapsed (default 500; 0 disables). */
+  collapseOver?: number
   typescript?: {
     /** directory holding tsconfig*.json, relative to repo root (default: repo root) */
     root?: string
@@ -44,6 +51,8 @@ export function loadConfig(repoRoot: string, override?: string): Config {
   const file = override ? resolve(override) : join(repoRoot, CONFIG_FILE)
   const cfg: Config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : {}
   cfg.languages ??= {}
+  cfg.exclude ??= []
+  cfg.collapseOver ??= 500
   if (cfg.python && !cfg.languages.python) {
     const py = cfg.python.interpreter ?? (cfg.python.venv ? join(cfg.python.venv, 'bin', 'python') : undefined)
     const abs = py && (isAbsolute(py) ? py : join(repoRoot, py))

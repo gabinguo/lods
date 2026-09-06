@@ -23,7 +23,7 @@ write('a.ts', 'export const one = 1\n')
 git('add', '-A')
 git('commit', '-qm', 'first')
 
-const { rangeDiff, treeDiff, worktreeTree, readWorktreeFile, listCommits } = await import('./src/git.js')
+const { rangeDiff, treeDiff, worktreeTree, readWorktreeFile, listCommits, listRefs, GitError } = await import('./src/git.js')
 const { CommentStore, PatchsetStore, toMarkdown } = await import('./src/store.js')
 const { createApp } = await import('./src/server.js')
 
@@ -85,9 +85,56 @@ assert.equal(readWorktreeFile('../../etc/passwd'), null, 'must refuse to escape 
 assert.equal(readWorktreeFile('/etc/passwd'), null, 'must refuse absolute paths outside the repo')
 assert.equal(readWorktreeFile('a.ts'), 'export const one = 2\n')
 
+// --- excludes keep generated files out of the review entirely ---
+write('big.lock', 'generated\n'.repeat(50))
+assert.match(rangeDiff(null), /big\.lock/, 'without an exclude the lockfile is reviewed')
+assert.doesNotMatch(rangeDiff(null, ['*.lock']), /big\.lock/, 'excluded paths must not reach the client')
+assert.match(rangeDiff(null, ['*.lock']), /a\.ts/, 'excluding one glob must not drop everything else')
+
+// --- moved files read as renames, not as a delete plus an add ---
+// Rename detection compares content, so the fixture needs enough of it to match on.
+write('lib.ts', Array.from({ length: 20 }, (_, i) => `export const v${i} = ${i}`).join('\n') + '\n')
+git('add', 'lib.ts')
+git('commit', '-qm', 'lib')
+mkdirSync(join(repo, 'moved'), { recursive: true })
+git('mv', 'lib.ts', 'moved/lib.ts')
+assert.match(rangeDiff(null), /rename from lib\.ts/, 'a move must be reported as a rename, not a delete plus an add')
+git('mv', 'moved/lib.ts', 'lib.ts')
+
+// --- git failures carry git's own words, for a 400 rather than a bare 500 ---
+assert.throws(() => rangeDiff('no-such-ref-at-all'), (e: unknown) => e instanceof GitError && /no-such-ref-at-all/.test((e as Error).message))
+assert.ok(listRefs().length > 0, 'the base picker needs refs to offer')
+
+// --- unknown API routes must not answer with the web page ---
+const missing = await app.request('/api/nope')
+assert.equal(missing.status, 404, 'unknown API paths must 404, not serve index.html')
+assert.match(missing.headers.get('content-type') ?? '', /json/, 'and must answer JSON, not HTML')
+
+// --- a bad revision is the caller's mistake, not a server crash ---
+const badRev = await app.request('/api/diff?commit=definitely-not-a-ref')
+assert.equal(badRev.status, 400)
+assert.match((await badRev.json()).error, /definitely-not-a-ref/, "git's explanation must reach the caller")
+assert.equal((await app.request('/api/meta')).status, 200, 'the server survives bad input')
+
+// --- language routes refuse to leave the repository ---
+const escape = await app.request('/api/lang/definition?path=../../../etc/passwd&line=1&col=1')
+assert.equal(escape.status, 403, 'traversal is a refusal, not a missing-language-server message')
+
+// --- the review base can be changed without restarting ---
+git('add', '-A')
+git('commit', '-qm', 'second-for-base')
+const setBase = await app.request('/api/base', {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base: 'HEAD~1' }),
+})
+assert.equal(setBase.status, 200)
+assert.equal((await (await app.request('/api/meta')).json()).base, 'HEAD~1', 'the new base sticks')
+const badBase = await app.request('/api/base', {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base: 'not-a-branch' }),
+})
+assert.equal(badBase.status, 400, 'an unresolvable base is rejected with a reason')
+
 // --- commit listing ---
-git('commit', '-qam', 'second')
-assert.equal(listCommits('HEAD~1')[0].subject, 'second')
+assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
 
 process.chdir(tmpdir())
 rmSync(repo, { recursive: true, force: true })

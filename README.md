@@ -31,6 +31,7 @@ node dist/cli.js main..dev  # review a range
 | `e` | copy all comments as markdown |
 | `n` / `p` | next / previous change block |
 | `/` | filter files |
+| `c` | comment on the current change |
 | `m` | mark a review round |
 | `S` | submit review (publish all drafts) |
 | `?` | help |
@@ -62,6 +63,8 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
 
 ```json
 {
+  "exclude": ["*.lock", "**/package-lock.json"],
+  "collapseOver": 500,
   "typescript": { "root": "packages/web", "tsconfig": ["tsconfig.app.json"] },
   "python": { "venv": ".venv" },
   "languages": {
@@ -71,6 +74,11 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
 }
 ```
 
+- `exclude` — git pathspec globs kept out of the review entirely. Lockfiles and
+  generated output otherwise dominate a diff: excluding `*.lock` on a real
+  project cut the payload from 960 KB to 83 KB.
+- `collapseOver` — files with more changed lines than this start collapsed
+  behind a "Show anyway" control (default 500, `0` disables).
 - `typescript` — where the tsconfig(s) live. Default: every `tsconfig*.json` in the repo root.
 - `python` — sugar for a `pyright-langserver` entry bound to that venv (or `"interpreter": "/path/python"`).
   Needs `pyright` on PATH (`npm i -g pyright` or `pip install pyright`).
@@ -78,6 +86,12 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
   Same four operations (definition / references / hover / diagnostics) work for all of them.
 
 Files with no configured language still diff and comment fine; symbol requests return 501 with a hint.
+
+## Changing what you review
+
+The base is a starting point, not a commitment: the `base` button in the sidebar
+switches between the working tree and any branch or remote without restarting
+the server.
 
 ## Review rounds
 
@@ -103,6 +117,7 @@ POST   /api/comments                {filePath, side, lineNumber, lineContent, bo
 PATCH  /api/comments/:id            {body?, status?: 'draft'|'open'|'resolved'}
 POST   /api/comments/:id/replies    {body, author?}
 DELETE /api/comments/:id
+PUT    /api/base                    {base}           change what is reviewed
 POST   /api/review/submit           → {published}     publish every draft
 GET    /api/patchsets                                (rounds are in /api/meta)
 POST   /api/patchsets               {label?}        mark a review round
@@ -116,6 +131,10 @@ GET    /api/file?path                       → {path, text}   (worktree, repo-r
 ```
 
 `line` is 1-based, `col` is 0-based, positions refer to the new/worktree side.
+
+Unknown paths under `/api/` answer 404 JSON, never the web page. A revision git
+cannot resolve answers 400 with git's own message. Paths that leave the
+repository are refused with 403.
 
 ## Agent skills
 

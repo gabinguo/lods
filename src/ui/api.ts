@@ -17,11 +17,12 @@ export const api = {
   reply: (id: string, body: string) => send('POST', `/api/comments/${id}/replies`, { body, author: 'you' }).then(json<Comment>),
   deleteComment: (id: string) => send('DELETE', `/api/comments/${id}`).then(json<{ ok: true }>),
   exportMd: () => fetch('/api/export.md').then((r) => r.text()),
+  setBase: (base: string | null) => send('PUT', '/api/base', { base }).then(json<{ base: string | null }>),
   markRound: () => send('POST', '/api/patchsets').then(json<Patchset>),
   submitReview: () => send('POST', '/api/review/submit').then(json<{ published: number }>),
 }
 
-export interface Location { path: string; external: boolean; line: number; col: number; name?: string; kind?: string; preview: string }
+export interface Location { path: string; external: boolean; line: number; col: number; name?: string; kind?: string; declaration?: boolean; preview: string }
 export interface Diagnostic { line: number; col: number; message: string; code: number; severity: 'error' | 'warning' }
 
 const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()

@@ -1,8 +1,8 @@
-import { extname, join } from 'node:path'
+import { extname, isAbsolute, join, normalize } from 'node:path'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { branch, commitDiff, gitDir, listCommits, rangeDiff, repoName, treeDiff, worktreeTree } from './git.js'
+import { GitError, branch, commitDiff, gitDir, listCommits, listRefs, rangeDiff, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore, toMarkdown } from './store.js'
 import { Workspace } from './lang.js'
 import { LspClient } from './lsp.js'
@@ -19,9 +19,46 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   const store = new CommentStore(join(gitDir(), 'review-lods', 'comments.json'))
   const patchsets = new PatchsetStore(join(gitDir(), 'review-lods', 'patchsets.json'))
 
-  app.get('/api/meta', (c) =>
-    c.json({ repoName: repoName(), branch: branch(), base: opts.base, commits: opts.base ? listCommits(opts.base) : [], patchsets: patchsets.all(), languages: [...TS_EXT, ...lspExt] }),
-  )
+  // The review base starts from the command line but can be changed from the
+  // sidebar; restarting the server to review a different range is not a workflow.
+  let base = opts.base
+
+  app.get('/api/meta', (c) => {
+    let commits: ReturnType<typeof listCommits> = []
+    let baseError: string | null = null
+    if (base) {
+      try {
+        commits = listCommits(base)
+      } catch (e) {
+        baseError = e instanceof GitError ? e.message : String(e)
+      }
+    }
+    return c.json({
+      repoName: repoName(),
+      branch: branch(),
+      base,
+      baseError,
+      commits,
+      refs: listRefs(),
+      patchsets: patchsets.all(),
+      languages: [...TS_EXT, ...lspExt],
+      collapseOver: config.collapseOver ?? 500,
+      excluded: config.exclude ?? [],
+    })
+  })
+
+  app.put('/api/base', async (c) => {
+    const { base: next } = await c.req.json<{ base: string | null }>()
+    if (next) {
+      try {
+        listCommits(next)
+      } catch (e) {
+        return c.json({ error: e instanceof GitError ? e.message : String(e) }, 400)
+      }
+    }
+    base = next || null
+    return c.json({ base })
+  })
 
   app.get('/api/diff', (c) => {
     const commit = c.req.query('commit')
@@ -33,9 +70,9 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       if (!from) return c.json({ error: since[1] ? `no review round ${since[1]}` : 'no review rounds yet — press m to mark one' }, 404)
       const to = since[2] ? patchsets.get(Number(since[2])) : null
       if (since[2] && !to) return c.json({ error: `no review round ${since[2]}` }, 404)
-      patch = treeDiff(from.tree, to?.tree)
+      patch = treeDiff(from.tree, to?.tree, config.exclude)
     } else {
-      patch = commit && commit !== 'all' ? commitDiff(commit) : rangeDiff(opts.base)
+      patch = commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)
     }
     return c.json({ patch })
   })
@@ -98,7 +135,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       if (ts === undefined) {
         try {
           const tsRoot = config.typescript?.root ? join(root, config.typescript.root) : root
-          ts = new Workspace(tsRoot, { tsconfig: config.typescript?.tsconfig })
+          ts = new Workspace(tsRoot, { tsconfig: config.typescript?.tsconfig, repoRoot: root })
         } catch (e) {
           ts = null
           tsError = (e as Error).message
@@ -125,6 +162,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   app.get('/api/lang/:op', async (c) => {
     const { path, line, col } = at(c)
     if (!path) return c.json({ error: 'path required' }, 400)
+    if (!insideRepo(path)) return c.json({ error: 'path is outside the repository' }, 403)
     const l = provider(path)
     if (typeof l === 'string') return c.json({ error: l }, 501)
     try {
@@ -136,7 +174,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
         default: return c.json({ error: 'unknown op' }, 404)
       }
     } catch (e) {
-      return c.json({ error: (e as Error).message }, 422)
+      return c.json({ error: scrub((e as Error).message) }, 422)
     }
   })
 
@@ -158,9 +196,34 @@ export function createApp(opts: { clientDir: string; base: string | null; config
 
   app.get('/api/export.md', (c) => c.text(toMarkdown(store.all())))
 
+  // An unmatched /api/ path must not fall through to the single-page app: a
+  // script would read HTML with status 200 as success.
+  app.all('/api/*', (c) => c.json({ error: `no such endpoint: ${c.req.method} ${c.req.path}` }, 404))
+
   app.use('/*', serveStatic({ root: opts.clientDir }))
   app.get('*', serveStatic({ root: opts.clientDir, path: 'index.html' }))
+
+  // Git refuses plenty of things the caller can fix (an unknown revision, most
+  // often). Answer with git's own words instead of a bare 500.
+  app.onError((err, c) => {
+    if (err instanceof GitError) return c.json({ error: err.message }, 400)
+    console.error(err)
+    return c.json({ error: scrub(err.message) }, 500)
+  })
+
   return app
+}
+
+/** Keep absolute host paths out of anything a client can read. */
+function scrub(message: string): string {
+  return message.split(repoRoot() + '/').join('').split(repoRoot()).join('.')
+}
+
+/** True when a repo-relative path stays inside the repository. */
+function insideRepo(path: string): boolean {
+  if (isAbsolute(path)) return false
+  const norm = normalize(path)
+  return !norm.startsWith('..') && !norm.split('/').includes('..')
 }
 
 export function startServer(opts: { port: number; host: string; clientDir: string; base: string | null; config?: string }) {

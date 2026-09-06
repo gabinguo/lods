@@ -10,6 +10,8 @@ export interface Location {
   col: number // 0-based
   name?: string
   kind?: string
+  /** true when this hit is the symbol's declaration rather than a use of it */
+  declaration?: boolean
   preview: string
 }
 
@@ -32,7 +34,7 @@ export class Lang {
   private files = new Set<string>()
   private versions = new Map<string, string>()
 
-  constructor(readonly root: string, readonly configPath: string) {
+  constructor(readonly root: string, readonly configPath: string, readonly repoRoot: string = root) {
     const cfg = ts.readConfigFile(configPath, ts.sys.readFile)
     const parsed = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root)
     for (const f of parsed.fileNames) this.files.add(f)
@@ -65,8 +67,9 @@ export class Lang {
     return this.files.has(this.abs(path))
   }
 
+  /** Paths on the wire are relative to the repository, not to this tsconfig's directory. */
   private abs(path: string) {
-    return isAbsolute(path) ? path : join(this.root, path)
+    return isAbsolute(path) ? path : join(this.repoRoot, path)
   }
 
   private source(path: string): ts.SourceFile {
@@ -81,7 +84,7 @@ export class Lang {
     const sf = this.service.getProgram()?.getSourceFile(fileName)
     if (!sf) return null
     const { line, character } = sf.getLineAndCharacterOfPosition(span.start)
-    const rel = relative(this.root, fileName)
+    const rel = relative(this.repoRoot, fileName)
     const external = rel.startsWith('..') || isAbsolute(rel)
     const lineStart = sf.getPositionOfLineAndCharacter(line, 0)
     const lineEnd = sf.getLineEndOfPosition(lineStart)
@@ -103,7 +106,13 @@ export class Lang {
     const { sf, pos } = this.pos(path, line, col)
     const refs = this.service.getReferencesAtPosition(sf.fileName, pos) ?? []
     // ponytail: hard cap; paginate if a symbol with 1k+ refs ever matters in review.
-    return refs.slice(0, 300).map((r) => this.toLocation(r.fileName, r.textSpan, {})).filter((x): x is Location => !!x)
+    const defs = new Set(
+      (this.service.getDefinitionAtPosition(sf.fileName, pos) ?? []).map((d) => `${d.fileName}:${d.textSpan.start}`),
+    )
+    return refs
+      .slice(0, 300)
+      .map((r) => this.toLocation(r.fileName, r.textSpan, { declaration: defs.has(`${r.fileName}:${r.textSpan.start}`) }))
+      .filter((x): x is Location => !!x)
   }
 
   hover(path: string, line: number, col: number): { text: string; docs: string } | null {
@@ -138,11 +147,11 @@ export class Lang {
 export class Workspace {
   private langs: Lang[]
 
-  constructor(readonly root: string, opts: { tsconfig?: string[] } = {}) {
+  constructor(readonly root: string, opts: { tsconfig?: string[]; repoRoot?: string } = {}) {
     const configs =
       opts.tsconfig ?? readdirSync(root).filter((f) => /^tsconfig.*\.json$/.test(f)).sort((a, b) => (a === 'tsconfig.json' ? -1 : b === 'tsconfig.json' ? 1 : a.localeCompare(b)))
     if (!configs.length) throw new Error(`no tsconfig*.json in ${root} — set typescript.root / typescript.tsconfig in .review-lods.json`)
-    this.langs = configs.map((c) => new Lang(root, isAbsolute(c) ? c : join(root, c)))
+    this.langs = configs.map((c) => new Lang(root, isAbsolute(c) ? c : join(root, c), opts.repoRoot ?? root))
   }
 
   for(path: string): Lang {

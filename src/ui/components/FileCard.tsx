@@ -3,6 +3,7 @@ import { FileDiff } from '@pierre/diffs/react'
 import type { AnnotationSide, DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs'
 import type { Comment } from '../../types'
 import type { DiffStyle } from '../App'
+import type { Cursor } from '../hunkNav'
 import { lang, type Diagnostic } from '../api'
 import { Thread } from './Thread'
 import { CommentBox } from './CommentBox'
@@ -19,16 +20,21 @@ export interface SymbolHandlers {
 
 interface Props extends SymbolHandlers {
   file: FileDiffMetadata
-  /** extensions the server can type-check */
   languages: string[]
   diffStyle: DiffStyle
   viewed: boolean
+  collapsed: boolean
+  changedLines: number
+  onExpand: () => void
   onToggleViewed: () => void
   comments: Comment[]
+  /** a keyboard request to comment at this cursor; the nonce re-triggers a repeat */
+  commentAt: { at: Cursor; nonce: number } | null
   onAdd: (c: { filePath: string; side: AnnotationSide; lineNumber: number; lineContent: string; body: string }) => void
   onUpdate: (id: string, fields: { body?: string; status?: Comment['status'] }) => void
   onReply: (id: string, body: string) => void
   onDelete: (id: string) => void
+  onCursor: (c: Cursor) => void
 }
 
 /** Text of a line by side+number, so exports carry the code being discussed. */
@@ -44,26 +50,31 @@ function lineContent(file: FileDiffMetadata, side: AnnotationSide, n: number): s
   return ''
 }
 
-/** New-side line numbers that appear in the diff (only those can carry an annotation). */
 function newSideLines(file: FileDiffMetadata): Set<number> {
   const s = new Set<number>()
   for (const h of file.hunks) for (let i = 0; i < h.additionCount; i++) s.add(h.additionStart + i)
   return s
 }
 
-export const FileCard = memo(function FileCard({ file, languages, diffStyle, viewed, onToggleViewed, comments, onAdd, onUpdate, onReply, onDelete, onTokenClick, onTokenEnter, onTokenLeave }: Props) {
+export const FileCard = memo(function FileCard(props: Props) {
+  const { file, languages, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
   const [pending, setPending] = useState<Pending | null>(null)
   const [diags, setDiags] = useState<Diagnostic[]>([])
 
-  // Type-check the new version of changed TS/JS files; deleted files have no new version.
   useEffect(() => {
     const ext = file.name.slice(file.name.lastIndexOf('.'))
-    if (!languages.includes(ext) || file.type === 'deleted') return
+    if (!languages.includes(ext) || file.type === 'deleted' || collapsed) return
     lang.diagnostics(file.name).then(setDiags).catch(() => setDiags([]))
-  }, [file.name, file.type, languages])
+  }, [file.name, file.type, languages, collapsed])
+
+  // Open a comment box where the keyboard cursor is, so commenting needs no mouse.
+  useEffect(() => {
+    if (commentAt) setPending({ side: commentAt.at.side, lineNumber: commentAt.at.line })
+  }, [commentAt?.nonce])
 
   const shown = newSideLines(file)
   const inDiff = diags.filter((d) => shown.has(d.line))
+  const errors = diags.filter((d) => d.severity === 'error').length
 
   const annotations = [
     ...comments.map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
@@ -71,7 +82,6 @@ export const FileCard = memo(function FileCard({ file, languages, diffStyle, vie
     ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
   ] as DiffLineAnnotation<Anno>[]
 
-  const errors = diags.filter((d) => d.severity === 'error').length
   const header = (
     <span className="row">
       {diags.length > 0 && (
@@ -81,19 +91,33 @@ export const FileCard = memo(function FileCard({ file, languages, diffStyle, vie
         </span>
       )}
       <label className="viewed" onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" checked={viewed} onChange={onToggleViewed} /> viewed
+        <input type="checkbox" checked={viewed} onChange={props.onToggleViewed} /> viewed
       </label>
     </span>
   )
 
-  return (
-    <div className={`file ${viewed ? 'is-viewed' : ''}`} id={`file-${file.name}`}>
-      {viewed ? (
+  if (viewed || collapsed) {
+    return (
+      <div className={`file ${viewed ? 'is-viewed' : 'is-collapsed'}`} id={`file-${file.name}`}>
         <div className="file-collapsed">
           <span className="mono">{file.name}</span>
-          {header}
+          {collapsed && !viewed ? (
+            <span className="row">
+              <span className="dim">{changedLines.toLocaleString()} changed lines — collapsed to keep the review fast</span>
+              <button onClick={props.onExpand}>Show anyway</button>
+              {header}
+            </span>
+          ) : (
+            header
+          )}
         </div>
-      ) : (
+      </div>
+    )
+  }
+
+  return (
+    <div className="file" id={`file-${file.name}`}>
+      <div>
         <FileDiff<Anno>
           fileDiff={file}
           options={{
@@ -102,16 +126,18 @@ export const FileCard = memo(function FileCard({ file, languages, diffStyle, vie
             stickyHeader: true,
             expansionLineCount: 20,
             enableGutterUtility: true,
-            // Symbol navigation only makes sense on the new side: that's what exists in the worktree.
-            onTokenClick: (p, e) => p.side === 'additions' && onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
-            onTokenEnter: (p) => p.side === 'additions' && onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement),
-            onTokenLeave,
+            onLineClick: (l) => props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }),
+            onTokenClick: (p, e) => p.side === 'additions' && props.onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
+            onTokenEnter: (p) => p.side === 'additions' && props.onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement),
+            onTokenLeave: props.onTokenLeave,
           }}
           lineAnnotations={annotations}
           renderHeaderMetadata={() => header}
           renderGutterUtility={(getHoveredLine) => (
             <button
               className="gutter-add"
+              title="Comment on this line (or press c)"
+              aria-label="Comment on this line"
               onClick={() => {
                 const l = getHoveredLine()
                 if (l) setPending({ side: l.side, lineNumber: l.lineNumber })
@@ -123,13 +149,19 @@ export const FileCard = memo(function FileCard({ file, languages, diffStyle, vie
           renderAnnotation={(a) => {
             const m = a.metadata
             if ('pending' in m) {
-              const p = m.pending
+              const pen = m.pending
               return (
                 <CommentBox
                   placeholder="Draft a comment… (⌘↵ to save, Esc to cancel)"
                   submitLabel="Add draft"
                   onSubmit={(body) => {
-                    onAdd({ filePath: file.name, side: p.side, lineNumber: p.lineNumber, lineContent: lineContent(file, p.side, p.lineNumber), body })
+                    props.onAdd({
+                      filePath: file.name,
+                      side: pen.side,
+                      lineNumber: pen.lineNumber,
+                      lineContent: lineContent(file, pen.side, pen.lineNumber),
+                      body,
+                    })
                     setPending(null)
                   }}
                   onCancel={() => setPending(null)}
@@ -143,10 +175,10 @@ export const FileCard = memo(function FileCard({ file, languages, diffStyle, vie
                 </div>
               )
             }
-            return <Thread comment={m} onUpdate={onUpdate} onReply={onReply} onDelete={onDelete} />
+            return <Thread comment={m} onUpdate={props.onUpdate} onReply={props.onReply} onDelete={props.onDelete} />
           }}
         />
-      )}
+      </div>
     </div>
   )
 })

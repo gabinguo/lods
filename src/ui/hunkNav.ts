@@ -1,43 +1,87 @@
+export interface Cursor {
+  path: string
+  side: 'additions' | 'deletions'
+  line: number
+}
+
+/** Where the landed block comes to rest, measured from the top of the viewport. */
+const REST = 80
+
 /**
- * Jump between change blocks (Gerrit-style n/p). Blocks are runs of changed
- * rows inside each file card's shadow DOM. Cards far off-screen may not be
- * rendered yet by the virtualizer, so when no rendered block is found in the
- * wanted direction we fall to the next file card and retry after a frame.
+ * Jump between change blocks, Gerrit style.
+ *
+ * Two things this has to get right. Files are walked in document order rather
+ * than by scanning whatever the virtualizer has rendered, because far-away
+ * cards get discarded and searching only rendered DOM skips whole files
+ * silently. And the cursor is an absolute offset in the scrolled content, not a
+ * viewport position, so landing on a block never makes that same block look
+ * like the next one.
  */
-export function jumpHunk(scroller: HTMLElement, dir: 1 | -1, onFile?: (path: string) => void) {
-  const cards = [...document.querySelectorAll<HTMLElement>('.file:not(.is-viewed)')]
+export function jumpHunk(scroller: HTMLElement, dir: 1 | -1, onLand: (c: Cursor) => void, depth = 0) {
+  const cards = [...document.querySelectorAll<HTMLElement>('.file:not(.is-viewed):not(.is-collapsed)')]
+  if (!cards.length || depth > cards.length + 2) return
+
   const top = scroller.getBoundingClientRect().top
-  const blocks: { y: number; path: string; el: HTMLElement }[] = []
-  for (const card of cards) {
-    const sr = card.querySelector('diffs-container')?.shadowRoot
-    if (!sr) continue
-    const path = card.id.replace(/^file-/, '')
-    let prev: HTMLElement | null = null
-    for (const row of sr.querySelectorAll<HTMLElement>('[data-line-type^="change"]')) {
-      // new block when this row is not adjacent to the previous changed row
-      if (!prev || row.previousElementSibling !== prev) blocks.push({ y: row.getBoundingClientRect().top - top, path, el: row })
-      prev = row
+  const abs = (el: Element) => el.getBoundingClientRect().top - top + scroller.scrollTop
+  const at = Number(scroller.dataset.hunkAt ?? (dir === 1 ? -1 : Number.MAX_SAFE_INTEGER))
+
+  const order = dir === 1 ? cards : [...cards].reverse()
+  for (const card of order) {
+    const rect = card.getBoundingClientRect()
+    const cardTop = rect.top - top + scroller.scrollTop
+    // Skip cards wholly behind the cursor; the card we are inside stays a candidate.
+    if (dir === 1 ? cardTop + rect.height <= at : cardTop >= at) continue
+
+    const blocks = blocksIn(card, abs)
+    if (!blocks.length) {
+      // Not painted yet. Bring it into view and retry once it renders.
+      card.scrollIntoView({ block: dir === 1 ? 'start' : 'end' })
+      requestAnimationFrame(() => requestAnimationFrame(() => jumpHunk(scroller, dir, onLand, depth + 1)))
+      return
     }
-  }
-  // split view renders each line in two columns → same block twice at the same y
-  blocks.sort((a, b) => a.y - b.y)
-  const uniq = blocks.filter((b, i) => i === 0 || Math.abs(b.y - blocks[i - 1].y) > 2)
-  const EPS = 4
-  const target = dir === 1 ? uniq.find((b) => b.y > EPS) : [...uniq].reverse().find((b) => b.y < -EPS)
-  if (target) {
-    scroller.scrollBy({ top: target.y })
-    onFile?.(target.path)
+    const target = dir === 1 ? blocks.find((b) => b.at > at + 1) : [...blocks].reverse().find((b) => b.at < at - 1)
+    if (!target) continue // this file has changes, but none past the cursor
+
+    scroller.dataset.hunkAt = String(target.at)
+    scroller.scrollTo({ top: Math.max(0, target.at - REST) })
     flash(target.el)
+    onLand({ path: card.id.replace(/^file-/, ''), side: target.side, line: target.line })
     return
   }
-  // nothing rendered in that direction: step to the next card and retry once it paints
-  const next = dir === 1 ? cards.find((c) => c.getBoundingClientRect().top - top > EPS) : [...cards].reverse().find((c) => c.getBoundingClientRect().bottom - top < -EPS)
-  if (!next) return
-  next.scrollIntoView({ block: dir === 1 ? 'start' : 'end' })
-  onFile?.(next.id.replace(/^file-/, ''))
-  requestAnimationFrame(() => requestAnimationFrame(() => jumpHunk(scroller, dir, onFile)))
+}
+
+/** Forget the cursor — the review now shows different content. */
+export function resetHunkCursor(scroller: HTMLElement | null) {
+  if (scroller) delete scroller.dataset.hunkAt
+}
+
+interface Block { at: number; el: HTMLElement; side: 'additions' | 'deletions'; line: number }
+
+/** The first row of each run of changed lines in one file card. */
+function blocksIn(card: HTMLElement, abs: (el: Element) => number): Block[] {
+  const sr = card.querySelector('diffs-container')?.shadowRoot
+  if (!sr) return []
+  const blocks: Block[] = []
+  let prev: Element | null = null
+  for (const row of sr.querySelectorAll<HTMLElement>('[data-line-type^="change"]')) {
+    if (!prev || row.previousElementSibling !== prev) {
+      blocks.push({
+        at: abs(row),
+        el: row,
+        side: row.dataset.lineType?.includes('deletion') ? 'deletions' : 'additions',
+        line: Number(row.dataset.line ?? 0),
+      })
+    }
+    prev = row
+  }
+  // Split view lays the same block out in two columns at the same height.
+  blocks.sort((a, b) => a.at - b.at)
+  return blocks.filter((b, i) => i === 0 || Math.abs(b.at - blocks[i - 1].at) > 2)
 }
 
 function flash(el: HTMLElement) {
-  el.animate([{ outline: '2px solid var(--accent, #0969da)', outlineOffset: '-2px' }, { outline: '2px solid transparent' }], { duration: 900 })
+  el.animate(
+    [{ outline: '2px solid var(--accent, #0969da)', outlineOffset: '-2px' }, { outline: '2px solid transparent' }],
+    { duration: 900 },
+  )
 }

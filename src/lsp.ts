@@ -28,7 +28,7 @@ export class LspClient {
   private ready: Promise<void>
   readonly root: string
 
-  constructor(readonly name: string, readonly cfg: LspServer, repoRoot: string) {
+  constructor(readonly name: string, readonly cfg: LspServer, readonly repoRoot: string) {
     this.root = cfg.root ? join(repoRoot, cfg.root) : repoRoot
     const [cmd, ...args] = cfg.command
     this.proc = spawn(cmd, args, { cwd: this.root, env: { ...process.env, ...cfg.env }, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -116,8 +116,9 @@ export class LspClient {
   }
 
   // ---- document + position helpers ----
+  /** Paths on the wire are relative to the repository, not to this server's root. */
   private uri(path: string) {
-    return pathToFileURL(isAbsolute(path) ? path : join(this.root, path)).href
+    return pathToFileURL(isAbsolute(path) ? path : join(this.repoRoot, path)).href
   }
   private async open(path: string) {
     await this.ready
@@ -143,7 +144,7 @@ export class LspClient {
     } catch {
       return null
     }
-    const rel = relative(this.root, file)
+    const rel = relative(this.repoRoot, file)
     const external = rel.startsWith('..') || isAbsolute(rel)
     let preview = ''
     try {
@@ -166,7 +167,15 @@ export class LspClient {
   async references(path: string, line: number, col: number): Promise<Location[]> {
     const uri = await this.open(path)
     const res = ((await this.request('textDocument/references', { textDocument: { uri }, position: { line: line - 1, character: col }, context: { includeDeclaration: true } })) ?? []) as LspLocation[]
-    return res.slice(0, 300).map((l) => this.toLocation(l.uri, l.range.start)).filter((x): x is Location => !!x)
+    const defs = new Set((await this.definition(path, line, col)).map((d) => `${d.path}:${d.line}`))
+    return res
+      .slice(0, 300)
+      .map((l) => {
+        const loc = this.toLocation(l.uri, l.range.start)
+        if (loc) loc.declaration = defs.has(`${loc.path}:${loc.line}`)
+        return loc
+      })
+      .filter((x): x is Location => !!x)
   }
   async hover(path: string, line: number, col: number): Promise<{ text: string; docs: string } | null> {
     const uri = await this.open(path)

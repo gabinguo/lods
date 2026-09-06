@@ -19,11 +19,19 @@ export interface Meta {
   repoName: string
   branch: string
   base: string | null
+  /** set when the configured base no longer resolves */
+  baseError: string | null
+  /** branches and remotes offered in the base picker */
+  refs: string[]
   commits: Commit[]
   /** review rounds, oldest first — each is a remembered worktree state */
   patchsets: Patchset[]
   /** file extensions with language intelligence available */
   languages: string[]
+  /** files with more changed lines than this start collapsed */
+  collapseOver: number
+  /** exclude globs in effect, so the UI can say what is being hidden */
+  excluded: string[]
 }
 
 export interface Reply {

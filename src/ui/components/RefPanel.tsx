@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { File } from '@pierre/diffs/react'
 import { lang } from '../api'
 import type { RefTarget } from '../useSymbols'
@@ -20,10 +20,36 @@ interface Props {
  * Deliberately styled differently (purple stripe, "REFERENCE" label) so it can
  * never be mistaken for the MR diff.
  */
+const MIN_WIDTH = 320
+
 export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClick, onTokenEnter, onTokenLeave }: Props) {
   const loc = target.locations[target.index]
   const [text, setText] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  // The panel used to take a fixed 45%, squeezing the diff to a few characters.
+  const [width, setWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('refWidth'))
+    return saved >= MIN_WIDTH ? saved : Math.round(window.innerWidth * 0.4)
+  })
+  const drag = useRef(false)
+
+  const onDown = useCallback((e: React.PointerEvent) => {
+    drag.current = true
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }, [])
+  const onMove = useCallback((e: React.PointerEvent) => {
+    if (!drag.current) return
+    const next = Math.max(MIN_WIDTH, Math.min(window.innerWidth - 360, window.innerWidth - e.clientX))
+    setWidth(next)
+  }, [])
+  const onUp = useCallback(() => {
+    if (!drag.current) return
+    drag.current = false
+    setWidth((w) => {
+      localStorage.setItem('refWidth', String(w))
+      return w
+    })
+  }, [])
 
   useEffect(() => {
     setText(null)
@@ -46,7 +72,8 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
   }, [text, loc.line])
 
   return (
-    <aside className="ref-panel">
+    <aside className="ref-panel" style={{ width }}>
+      <div className="ref-grip" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} title="Drag to resize" />
       <header>
         <span className="ref-badge">REFERENCE</span>
         <span className="dim">read-only · not part of this change</span>
@@ -62,7 +89,11 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
         <ul className="ref-list">
           {target.locations.map((l, i) => (
             <li key={i} className={i === target.index ? 'active' : ''} onClick={() => onSelect(i)}>
-              <span className="mono dim">{l.path}:{l.line}</span> <span className="mono">{l.preview}</span>
+              <div className="ref-loc mono dim">
+                {l.path}:{l.line}
+                {l.declaration && <span className="decl">declaration</span>}
+              </div>
+              <div className="ref-src mono">{l.preview}</div>
             </li>
           ))}
         </ul>

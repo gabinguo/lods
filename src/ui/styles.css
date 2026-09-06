@@ -22,13 +22,24 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 
 .app { display: flex; height: 100vh; }
 .sidebar { width: 300px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
-.sidebar header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.sidebar header .row { margin-top: 6px; }
+.sidebar header { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.tallies { display: flex; gap: 6px; font-size: 12px; color: var(--dim); }
 .sidebar section { overflow: auto; }
 .sidebar section.files { flex: 1; }
 .sidebar h3 { margin: 0; padding: 8px 12px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
 .sidebar ul { list-style: none; margin: 0; padding: 0 4px; }
 .sidebar li { display: flex; gap: 6px; align-items: center; padding: 3px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.sidebar li.warn { color: var(--del); white-space: normal; cursor: default; }
+.sidebar li.picker { padding: 4px 8px; }
+.sidebar li.picker select { width: 100%; font: inherit; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+.dirgroup { margin-bottom: 4px; }
+.dirname { padding: 6px 12px 2px; font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.dirgroup li { padding-left: 18px; }
+.delta { margin-left: auto; font-size: 11px; display: flex; gap: 4px; }
+.delta .add { color: var(--add); }
+.delta .del { color: var(--del); }
+.filter-row { display: flex; gap: 4px; align-items: center; padding: 0 8px 4px; }
+.excluded { padding: 8px 12px; font-size: 11px; }
 .sidebar li:hover { background: var(--line); }
 .sidebar li.active { background: var(--hl); }
 .sidebar li.viewed .name { color: var(--dim); text-decoration: line-through; }
@@ -42,9 +53,12 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .scroll { height: 100vh; overflow: auto; }
 .content { padding: 12px; }
 .file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.file-collapsed { display: flex; justify-content: space-between; padding: 8px 12px; background: var(--bg2); }
+.file-collapsed { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bg2); flex-wrap: wrap; }
 .viewed { display: flex; gap: 4px; align-items: center; cursor: pointer; user-select: none; }
-.gutter-add { padding: 0 5px; line-height: 16px; background: var(--accent); color: #fff; border: 0; border-radius: 4px; }
+.gutter-add { display: block; width: 100%; min-width: 20px; height: 100%; min-height: 20px; padding: 0;
+  line-height: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 3px; cursor: pointer; font-weight: 700; }
+.gutter-add:hover { filter: brightness(1.12); }
+.gutter-add:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
 .comment-box, .thread { margin: 6px 12px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: -apple-system, system-ui, sans-serif; }
 .comment-box textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; }
@@ -66,14 +80,20 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 /* ---- Reference panel: code that is NOT the change under review ---- */
 :root { --ref: #8250df; --ref-bg: #fbf7ff; }
 @media (prefers-color-scheme: dark) { :root { --ref: #a371f7; --ref-bg: #16121f; } }
-.ref-panel { width: 45%; min-width: 360px; flex: none; display: flex; flex-direction: column; border-left: 4px solid var(--ref); background: var(--ref-bg); height: 100vh; }
+.ref-panel { min-width: 320px; flex: none; position: relative; display: flex; flex-direction: column;
+  border-left: 4px solid var(--ref); background: var(--ref-bg); height: 100vh; }
+.ref-grip { position: absolute; left: -6px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 2; touch-action: none; }
+.ref-grip:hover { background: color-mix(in srgb, var(--ref) 35%, transparent); }
 .ref-panel header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .ref-panel header .spacer { flex: 1; }
 .ref-badge { background: var(--ref); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .06em; padding: 1px 6px; border-radius: 4px; }
 .ref-title { padding: 6px 12px; }
 .ref-title code { font-weight: 600; }
 .ref-list { list-style: none; margin: 0; padding: 0 8px 6px; max-height: 30vh; overflow: auto; border-bottom: 1px solid var(--line); }
-.ref-list li { padding: 2px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.ref-list li { padding: 4px 6px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.ref-loc { display: flex; gap: 6px; align-items: center; font-size: 11px; }
+.ref-loc .decl { background: var(--ref); color: #fff; border-radius: 3px; padding: 0 4px; font-size: 10px; letter-spacing: .04em; }
+.ref-src { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .ref-list li:hover { background: var(--line); }
 .ref-list li.active { background: var(--hl); }
 .ref-file { flex: 1; overflow: auto; }
@@ -91,7 +111,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .hover-card pre { margin: 0; white-space: pre-wrap; font-size: 12px; }
 .notice { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: var(--fg); color: var(--bg); }
 
-.file-filter { display: block; width: calc(100% - 16px); margin: 0 8px 4px; padding: 3px 6px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+.file-filter { display: block; flex: 1; min-width: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 .sidebar li.disabled { color: var(--dim); cursor: default; }
 .sidebar li.since { justify-content: space-between; }
 button.mini { padding: 0 5px; font-size: 11px; margin-left: auto; }

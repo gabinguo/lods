@@ -5,10 +5,31 @@ import type { Commit } from './types.js'
 
 const MAX = 50 * 1024 * 1024
 // Force plain unified diff regardless of user config (difftastic, color.ui, ...).
-const DIFF_FLAGS = ['--no-ext-diff', '--no-color']
+// `-M -C` so a moved file reads as one rename instead of a delete plus an add,
+// which is the common shape of a refactor.
+const DIFF_FLAGS = ['--no-ext-diff', '--no-color', '-M', '-C']
+
+/** A git invocation that failed, carrying git's own explanation for the caller. */
+export class GitError extends Error {
+  constructor(message: string, readonly args: string[]) {
+    super(message)
+    this.name = 'GitError'
+  }
+}
 
 function git(args: string[]): string {
-  return execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe', maxBuffer: MAX })
+  try {
+    return execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe', maxBuffer: MAX })
+  } catch (e) {
+    const err = e as { stderr?: Buffer | string; message?: string }
+    const detail = String(err.stderr ?? err.message ?? '').trim().split('\n')[0]
+    throw new GitError(detail || `git ${args[0]} failed`, args)
+  }
+}
+
+/** Paths excluded from review (lockfiles, generated output) as git pathspecs. */
+function excludeArgs(exclude?: string[]): string[] {
+  return (exclude ?? []).map((glob) => `:(exclude,glob)${glob}`)
 }
 
 export function isGitRepo(): boolean {
@@ -43,8 +64,9 @@ export function listCommits(base: string): Commit[] {
 }
 
 /** Diff for one commit. */
-export function commitDiff(sha: string): string {
-  return git(['show', '--format=', '-p', ...DIFF_FLAGS, sha])
+export function commitDiff(sha: string, exclude?: string[]): string {
+  const paths = excludeArgs(exclude)
+  return git(['show', '--format=', '-p', ...DIFF_FLAGS, sha, ...(paths.length ? ['--', ...paths] : [])])
 }
 
 /**
@@ -52,21 +74,27 @@ export function commitDiff(sha: string): string {
  * branch, so upstream commits don't pollute the review). Without: HEAD -> worktree.
  * Untracked files are appended as synthetic "new file" patches.
  */
-export function rangeDiff(base: string | null): string {
-  let patch: string
+export function rangeDiff(base: string | null, exclude?: string[]): string {
+  const paths = excludeArgs(exclude)
+  const sep = paths.length ? ['--', ...paths] : []
   if (base && base.includes('..')) {
-    patch = git(['diff', ...DIFF_FLAGS, base])
-    return patch
+    return git(['diff', ...DIFF_FLAGS, base, ...sep])
   }
   const from = base ? git(['merge-base', base, 'HEAD']).trim() : 'HEAD'
-  patch = git(['diff', ...DIFF_FLAGS, from])
-  const untracked = untrackedDiff()
+  const patch = git(['diff', ...DIFF_FLAGS, from, ...sep])
+  const untracked = untrackedDiff(exclude)
   return untracked ? `${patch}\n${untracked}` : patch
 }
 
-function untrackedDiff(): string {
+/** Every ref a review base could name, for the sidebar's base picker. */
+export function listRefs(): string[] {
+  const out = git(['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads', 'refs/remotes'])
+  return out.trim() ? out.trim().split('\n').slice(0, 50) : []
+}
+
+function untrackedDiff(exclude?: string[]): string {
   const root = repoRoot()
-  const files = git(['ls-files', '--others', '--exclude-standard']).trim()
+  const files = git(['ls-files', '--others', '--exclude-standard', ...(excludeArgs(exclude).length ? ['--', ...excludeArgs(exclude)] : [])]).trim()
   if (!files) return ''
   return files
     .split('\n')
@@ -126,6 +154,7 @@ export function worktreeTree(): string {
 }
 
 /** Diff between a remembered tree and either another tree or the worktree now. */
-export function treeDiff(from: string, to?: string): string {
-  return git(['diff', ...DIFF_FLAGS, from, to ?? worktreeTree()])
+export function treeDiff(from: string, to?: string, exclude?: string[]): string {
+  const paths = excludeArgs(exclude)
+  return git(['diff', ...DIFF_FLAGS, from, to ?? worktreeTree(), ...(paths.length ? ['--', ...paths] : [])])
 }
