@@ -7,6 +7,8 @@ const json = async <T>(r: Response): Promise<T> => {
 const send = (method: string, url: string, body?: unknown) =>
   fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
 
+const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
+
 export const api = {
   meta: () => fetch('/api/meta').then(json<Meta>),
   diff: (commit: string) => fetch(`/api/diff?commit=${encodeURIComponent(commit)}`).then(json<{ patch: string }>),
@@ -16,6 +18,10 @@ export const api = {
     send('PATCH', `/api/comments/${id}`, fields).then(json<Comment>),
   reply: (id: string, body: string) => send('POST', `/api/comments/${id}/replies`, { body, author: 'you' }).then(json<Comment>),
   deleteComment: (id: string) => send('DELETE', `/api/comments/${id}`).then(json<{ ok: true }>),
+  fileVersions: (path: string, oldOid: string, newOid: string, commit: string) =>
+    fetch(`/api/file-versions?${q({ path, oldOid, newOid, commit })}`).then(json<{ old: string; new: string }>),
+  viewed: () => fetch('/api/viewed').then(json<Record<string, string[]>>),
+  setViewed: (view: string, files: string[]) => send('PUT', '/api/viewed', { view, files }).then(json<Record<string, string[]>>),
   exportMd: () => fetch('/api/export.md').then((r) => r.text()),
   setBase: (base: string | null) => send('PUT', '/api/base', { base }).then(json<{ base: string | null }>),
   markRound: () => send('POST', '/api/patchsets').then(json<Patchset>),
@@ -25,7 +31,6 @@ export const api = {
 export interface Location { path: string; external: boolean; line: number; col: number; name?: string; kind?: string; declaration?: boolean; preview: string }
 export interface Diagnostic { line: number; col: number; message: string; code: number; severity: 'error' | 'warning' }
 
-const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
 export const lang = {
   definition: (path: string, line: number, col: number) => fetch(`/api/lang/definition?${q({ path, line, col })}`).then(json<Location[]>),
   references: (path: string, line: number, col: number) => fetch(`/api/lang/references?${q({ path, line, col })}`).then(json<Location[]>),

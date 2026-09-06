@@ -21,6 +21,13 @@ node dist/cli.js origin/dev # review your branch against origin/dev, plus the wo
 node dist/cli.js main..dev  # review a range
 ```
 
+## Reading around a change
+
+The diff carries only the changed hunks, so review-lods fetches both versions of
+each file and rebuilds a whole-file diff in the background. That is what makes
+the "N unmodified lines" separators expandable: click one to pull in the
+surrounding code without leaving the review.
+
 ## Keys
 
 | key | action |
@@ -132,7 +139,29 @@ markdown export. Press `S` to submit the review and publish every draft at once,
 the way you send one round of feedback instead of a stream of half-thoughts.
 Individual drafts can be submitted from the thread.
 
-Stored in `.git/review-lods/comments.json`: survive restarts, never committed.
+## Where a review is saved
+
+Comments, review rounds and viewed progress live in one place outside the
+repositories under review, so closing the server does not lose a half-finished
+review and no project gets a state directory of its own:
+
+```
+~/.local/state/review-lods/<repo>-<hash>/
+```
+
+Nothing is cleaned automatically. Clear it when you decide the review is done:
+
+```bash
+review-lods --state       # where it is, and what is saved
+review-lods --clear       # forget this repository's review
+review-lods --clear-all   # forget every saved review
+```
+
+Set `REVIEW_LODS_STATE` to keep it somewhere else. State written by earlier
+versions into `.git/review-lods` is migrated across on first run.
+
+Viewed progress is tracked per view, so marking files off while reviewing a
+round does not mark them off in the whole-range view.
 
 API for agents (or scripts):
 

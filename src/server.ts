@@ -3,12 +3,13 @@ import { createServer } from 'node:net'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { GitError, branch, commitDiff, gitDir, listCommits, listRefs, rangeDiff, repoName, treeDiff, worktreeTree } from './git.js'
+import { GitError, blobContent, branch, commitDiff, gitDir, listCommits, listRefs, rangeDiff, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore, toMarkdown } from './store.js'
 import { Workspace } from './lang.js'
 import { LspClient } from './lsp.js'
 import { loadConfig } from './config.js'
-import { readWorktreeFile, repoRoot } from './git.js'
+import { JsonFile, migrateFromGitDir, stateDir } from './state.js'
+import { repoRoot } from './git.js'
 import type { Comment } from './types.js'
 
 export function createApp(opts: { clientDir: string; base: string | null; config?: string }) {
@@ -17,8 +18,13 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   const config = loadConfig(root, opts.config)
   const TS_EXT = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
   const lspExt = Object.values(config.languages ?? {}).flatMap((l) => l.extensions)
-  const store = new CommentStore(join(gitDir(), 'review-lods', 'comments.json'))
-  const patchsets = new PatchsetStore(join(gitDir(), 'review-lods', 'patchsets.json'))
+  // Review state lives in one place outside the repository, so closing the
+  // server does not lose a half-finished review.
+  const dir = stateDir(root)
+  migrateFromGitDir(gitDir(), dir)
+  const store = new CommentStore(join(dir, 'comments.json'))
+  const patchsets = new PatchsetStore(join(dir, 'patchsets.json'))
+  const viewed = new JsonFile<Record<string, string[]>>(join(dir, 'viewed.json'), {})
 
   // The review base starts from the command line but can be changed from the
   // sidebar; restarting the server to review a different range is not a workflow.
@@ -66,6 +72,17 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json({ base })
   })
 
+  function currentPatch(commit?: string): string {
+    const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
+    if (since) {
+      const from = since[1] ? patchsets.get(Number(since[1])) : patchsets.latest()
+      if (!from) return ''
+      const to = since[2] ? patchsets.get(Number(since[2])) : null
+      return treeDiff(from.tree, to?.tree, config.exclude)
+    }
+    return commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)
+  }
+
   app.get('/api/diff', (c) => {
     const commit = c.req.query('commit')
     let patch: string
@@ -87,6 +104,38 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   app.post('/api/patchsets', async (c) => {
     const { label } = await c.req.json<{ label?: string }>().catch(() => ({ label: undefined }))
     return c.json(patchsets.add(worktreeTree(), label), 201)
+  })
+
+  app.get('/api/viewed', (c) => c.json(viewed.read()))
+
+  app.put('/api/viewed', async (c) => {
+    const { view, files } = await c.req.json<{ view: string; files: string[] }>()
+    if (typeof view !== 'string' || !Array.isArray(files)) return c.json({ error: 'view and files required' }, 400)
+    const all = viewed.read()
+    if (files.length) all[view] = files
+    else delete all[view]
+    return c.json(viewed.write(all))
+  })
+
+  /**
+   * Both versions of a file, so the client can rebuild a whole-file diff and
+   * expand context beyond the hunks. The blob ids must match the diff being
+   * reviewed, which keeps arbitrary repository objects unreachable.
+   */
+  app.get('/api/file-versions', (c) => {
+    const path = c.req.query('path') ?? ''
+    const oldOid = c.req.query('oldOid') ?? ''
+    const newOid = c.req.query('newOid') ?? ''
+    if (!path || !insideRepo(path)) return c.json({ error: 'bad path' }, 400)
+    const patch = currentPatch(c.req.query('commit'))
+    if (!patchHasVersion(patch, path, oldOid, newOid)) return c.json({ error: 'not part of the diff being reviewed' }, 404)
+    // A zero oid is git's /dev/null side. A non-zero oid missing from the object
+    // database is an unstaged worktree blob, whose hash git computes without
+    // storing it, so fall back to the file on disk.
+    const oldText = /^0+$/.test(oldOid) ? '' : blobContent(oldOid)
+    const newText = /^0+$/.test(newOid) ? '' : (blobContent(newOid) ?? readWorktreeFile(path))
+    if (oldText == null || newText == null) return c.json({ error: 'content unavailable' }, 404)
+    return c.json({ old: oldText, new: newText })
   })
 
   app.get('/api/comments', (c) => c.json(store.all()))
@@ -240,6 +289,17 @@ export function createApp(opts: { clientDir: string; base: string | null; config
 function describeEnv(l: { settings?: unknown }): string {
   const py = (l.settings as { python?: { pythonPath?: string } } | undefined)?.python?.pythonPath
   return py ?? ''
+}
+
+/** True when the patch really contains this path at these blob ids. */
+function patchHasVersion(patch: string, path: string, oldOid: string, newOid: string): boolean {
+  for (const chunk of patch.split(/^(?=diff --git )/m)) {
+    const name = /^\+\+\+ [ab]\/([^\t\r\n]+)/m.exec(chunk)
+    if (!name || name[1].trim() !== path) continue
+    const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/m.exec(chunk)
+    if (index && index[1] === oldOid && index[2] === newOid) return true
+  }
+  return false
 }
 
 /** Keep absolute host paths out of anything a client can read. */

@@ -16,6 +16,10 @@ const write = (rel: string, text: string) => {
 }
 
 process.chdir(repo)
+// Keep the test's review state out of the developer's real one, and out of the
+// repository under review, which is the property being asserted below.
+const stateHome = mkdtempSync(join(tmpdir(), 'review-lods-state-'))
+process.env.REVIEW_LODS_STATE = stateHome
 git('init', '-q')
 git('config', 'user.email', 't@x')
 git('config', 'user.name', 't')
@@ -25,6 +29,7 @@ git('commit', '-qm', 'first')
 
 const { rangeDiff, treeDiff, worktreeTree, readWorktreeFile, listCommits, listRefs, GitError } = await import('./src/git.js')
 const { CommentStore, PatchsetStore, toMarkdown } = await import('./src/store.js')
+const { clearState, listState } = await import('./src/state.js')
 const { createApp } = await import('./src/server.js')
 
 // --- diff of the worktree, including untracked files ---
@@ -157,9 +162,31 @@ const badBase = await app.request('/api/base', {
 })
 assert.equal(badBase.status, 400, 'an unresolvable base is rejected with a reason')
 
+// --- review state lives outside the repository and survives a restart ---
+// git reports the resolved path, which on macOS differs from the temp dir name.
+const realRepo = git('rev-parse', '--show-toplevel').trim()
+const saved = listState().filter((r) => r.repoRoot === realRepo)
+assert.equal(saved.length, 1, 'the repository has a saved review outside its own tree')
+assert.ok(!saved[0].dir.startsWith(realRepo), 'state is kept out of the repository being reviewed')
+
+const setViewed = await app.request('/api/viewed', {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ view: 'all', files: ['a.ts'] }),
+})
+assert.equal(setViewed.status, 200)
+// a second app over the same repository sees the progress: closing the server
+// and reopening it must not lose a long review
+const reopened = createApp({ clientDir: repo, base: null })
+assert.deepEqual(await (await reopened.request('/api/viewed')).json(), { all: ['a.ts'] }, 'viewed files survive a restart')
+
+assert.equal(clearState(realRepo).length, 1, 'clearing forgets exactly one repository')
+assert.equal(listState().filter((r) => r.repoRoot === realRepo).length, 0, 'and it is gone afterwards')
+assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request('/api/viewed')).json(), {}, 'a cleared review starts empty')
+
 // --- commit listing ---
 assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
 
 process.chdir(tmpdir())
 rmSync(repo, { recursive: true, force: true })
+rmSync(stateHome, { recursive: true, force: true })
 console.log('all checks passed')

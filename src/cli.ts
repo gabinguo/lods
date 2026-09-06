@@ -11,6 +11,9 @@ const { values, positionals } = parseArgs({
     host: { type: 'string', default: '127.0.0.1' },
     'no-open': { type: 'boolean', default: false },
     config: { type: 'string', short: 'c' },
+    state: { type: 'boolean' },
+    clear: { type: 'boolean' },
+    'clear-all': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   },
   allowPositionals: true,
@@ -31,6 +34,9 @@ Usage: review-lods [base] [options]
       --host <host>    Bind address (default: 127.0.0.1)
       --no-open        Don't open the browser
   -c, --config <file>  Language/environment config (default: .review-lods.json in the repo)
+      --state          Show where reviews are saved, and what is saved
+      --clear          Forget this repository's review (comments, rounds, viewed)
+      --clear-all      Forget every saved review
 
 Config example (.review-lods.json):
   { "typescript": { "root": "packages/web" },
@@ -47,6 +53,30 @@ if (positionals.length > 1) {
       `  review-lods origin/dev -p 4747`,
   )
   process.exit(1)
+}
+
+if (values.state || values.clear || values['clear-all']) {
+  const { clearState, listState, stateRoot } = await import('./state.js')
+  if (values['clear-all']) {
+    const gone = clearState()
+    console.log(gone.length ? `Cleared ${gone.length} saved review${gone.length > 1 ? 's' : ''}.` : 'Nothing saved.')
+  } else if (values.clear) {
+    if (!isGitRepo()) {
+      console.error('review-lods: --clear must run inside the repository whose review you want to forget')
+      process.exit(1)
+    }
+    const { repoRoot } = await import('./git.js')
+    const gone = clearState(repoRoot())
+    console.log(gone.length ? `Cleared the saved review for ${gone[0].repoRoot}.` : 'Nothing saved for this repository.')
+  } else {
+    const saved = listState()
+    console.log(`Reviews are saved in ${stateRoot()}`)
+    if (!saved.length) console.log('  (nothing saved yet)')
+    for (const s of saved) {
+      console.log(`  ${s.repoRoot}\n    ${s.comments} comments · ${s.rounds} rounds · ${s.viewed} views with progress`)
+    }
+  }
+  process.exit(0)
 }
 
 if (!isGitRepo()) {

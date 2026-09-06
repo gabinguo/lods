@@ -86,6 +86,18 @@ export function rangeDiff(base: string | null, exclude?: string[]): string {
   return untracked ? `${patch}\n${untracked}` : patch
 }
 
+const OID = /^[0-9a-f]{4,64}$/
+
+/** Contents of a git blob, or null when the object is not in the database. */
+export function blobContent(oid: string): string | null {
+  if (!OID.test(oid) || /^0+$/.test(oid)) return null
+  try {
+    return git(['cat-file', 'blob', oid])
+  } catch {
+    return null
+  }
+}
+
 /** True when the repository tracks any file with one of these extensions. */
 export function repoHasExtension(exts: string[]): boolean {
   const patterns = exts.map((e) => `*${e}`)

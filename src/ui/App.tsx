@@ -9,6 +9,7 @@ import { RefPanel } from './components/RefPanel'
 import { useKeys } from './useKeys'
 import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, type Cursor } from './hunkNav'
+import { fileKey, useFullDiffs } from './useFullDiffs'
 
 export type DiffStyle = 'split' | 'unified'
 
@@ -30,7 +31,7 @@ export function App() {
   const [loadingDiff, setLoadingDiff] = useState(true)
   const [comments, setComments] = useState<Comment[]>([])
   const [active, setActive] = useState<string | null>(null)
-  const [viewed, setViewed] = useState<Set<string>>(new Set())
+  const [viewedAll, setViewedAll] = useState<Record<string, string[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() => (localStorage.getItem('diffStyle') as DiffStyle) || 'split')
   const [filter, setFilter] = useState('')
@@ -47,6 +48,7 @@ export function App() {
   useEffect(() => {
     loadMeta()
     loadComments()
+    api.viewed().then(setViewedAll).catch(() => {})
   }, [loadMeta, loadComments])
 
   useEffect(() => {
@@ -87,6 +89,14 @@ export function App() {
   const q = filter.trim().toLowerCase()
   const files = useMemo(() => (q ? allFiles.filter((f) => f.name.toLowerCase().includes(q)) : allFiles), [allFiles, q])
 
+  // Rebuild whole-file diffs where possible: a hunk-only diff has no context to
+  // expand into, so the "N unmodified lines" separators do nothing.
+  const hydrated = useFullDiffs(patch, allFiles, commit)
+  const shownFiles = useMemo(
+    () => (hydrated.size === 0 ? files : files.map((f) => hydrated.get(fileKey(f)) ?? f)),
+    [files, hydrated],
+  )
+
   const collapsed = useMemo(() => {
     const limit = meta?.collapseOver ?? 500
     const set = new Set<string>()
@@ -121,13 +131,22 @@ export function App() {
     })
   }, [])
 
-  const toggleViewed = useCallback((path: string) => {
-    setViewed((prev) => {
-      const next = new Set(prev)
-      next.has(path) ? next.delete(path) : next.add(path)
-      return next
-    })
-  }, [])
+  // Progress is remembered per view and kept on the server, so closing the
+  // browser or the server does not lose a long review.
+  const viewed = useMemo(() => new Set(viewedAll[commit] ?? []), [viewedAll, commit])
+
+  const toggleViewed = useCallback(
+    (path: string) => {
+      setViewedAll((prev) => {
+        const current = new Set(prev[commit] ?? [])
+        current.has(path) ? current.delete(path) : current.add(path)
+        const next = { ...prev, [commit]: [...current] }
+        api.setViewed(commit, next[commit]).catch(() => {})
+        return next
+      })
+    },
+    [commit],
+  )
 
   const toggleExpanded = useCallback((path: string) => {
     setExpanded((prev) => {
@@ -240,9 +259,11 @@ export function App() {
           <div className="center">{emptyMessage()}</div>
         ) : (
           <Virtualizer className="scroll" contentClassName="content">
-            {files.map((f) => (
+            {shownFiles.map((f) => (
               <FileCard
-                key={`${commit}:${f.name}`}
+                // Remount when a file is upgraded from hunk-only to whole-file:
+                // the renderer does not re-process a fileDiff changed in place.
+                key={`${commit}:${f.name}:${f.isPartial ? 'part' : 'full'}`}
                 file={f}
                 languages={meta.languages}
                 // The reference panel eats half the width; split view there is unreadable.
