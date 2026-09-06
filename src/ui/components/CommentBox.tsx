@@ -1,0 +1,37 @@
+import { useEffect, useRef, useState } from 'react'
+
+interface Props {
+  placeholder?: string
+  initial?: string
+  submitLabel?: string
+  onSubmit: (body: string) => void
+  onCancel: () => void
+}
+
+export function CommentBox({ placeholder, initial = '', submitLabel = 'Comment', onSubmit, onCancel }: Props) {
+  const [body, setBody] = useState(initial)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+
+  const submit = () => body.trim() && onSubmit(body.trim())
+
+  return (
+    <div className="comment-box">
+      <textarea
+        ref={ref}
+        rows={3}
+        value={body}
+        placeholder={placeholder}
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
+          if (e.key === 'Escape') onCancel()
+        }}
+      />
+      <div className="row">
+        <button onClick={onCancel}>Cancel</button>
+        <button className="primary" disabled={!body.trim()} onClick={submit}>{submitLabel}</button>
+      </div>
+    </div>
+  )
+}

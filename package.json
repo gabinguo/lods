@@ -1,0 +1,33 @@
+{
+  "name": "review-lods",
+  "version": "0.0.1",
+  "description": "Local, keyboard-first code review for git — the old-days review experience, for humans.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "review-lods": "./dist/cli.js" },
+  "files": ["dist"],
+  "scripts": {
+    "dev": "concurrently -k \"tsx watch src/cli.ts --no-open -p 4747\" \"vite\"",
+    "build": "tsc -p tsconfig.server.json && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.1",
+    "hono": "^4.13.7",
+    "open": "^11.0.0"
+  },
+  "devDependencies": {
+    "@pierre/diffs": "^1.4.1",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^6.0.1",
+    "concurrently": "^9.1.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^8.2.2"
+  }
+}
