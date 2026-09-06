@@ -21,7 +21,10 @@ export interface SymbolHandlers {
 
 interface Props extends SymbolHandlers {
   file: FileDiffMetadata
+  /** extensions the server can type-check */
   languages: string[]
+  /** whether to show type errors at all */
+  diagnostics: boolean
   diffStyle: DiffStyle
   viewed: boolean
   collapsed: boolean
@@ -67,7 +70,7 @@ function newSideLines(file: FileDiffMetadata): Set<number> {
 }
 
 export const FileCard = memo(function FileCard(props: Props) {
-  const { file, languages, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
+  const { file, languages, diagnostics: showDiags, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
   const [pending, setPending] = useState<Pending | null>(null)
   const [selection, setSelection] = useState<SelectedLineRange | null>(null)
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
@@ -83,9 +86,9 @@ export const FileCard = memo(function FileCard(props: Props) {
 
   useEffect(() => {
     const ext = file.name.slice(file.name.lastIndexOf('.'))
-    if (!languages.includes(ext) || file.type === 'deleted' || collapsed) return
+    if (!showDiags || !languages.includes(ext) || file.type === 'deleted' || collapsed) return setDiags([])
     lang.diagnostics(file.name).then(setDiags).catch(() => setDiags([]))
-  }, [file.name, file.type, languages, collapsed])
+  }, [file.name, file.type, languages, collapsed, showDiags])
 
   // Open a comment box where the keyboard cursor is, so commenting needs no mouse.
   useEffect(() => {
@@ -114,7 +117,7 @@ export const FileCard = memo(function FileCard(props: Props) {
 
   const shown = newSideLines(file)
   const inDiff = diags.filter((d) => shown.has(d.line))
-  const errors = diags.filter((d) => d.severity === 'error').length
+  const errors = inDiff.filter((d) => d.severity === 'error').length
 
   const annotations = [
     ...comments.map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
@@ -124,10 +127,9 @@ export const FileCard = memo(function FileCard(props: Props) {
 
   const header = (
     <span className="row">
-      {diags.length > 0 && (
-        <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={diags.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
-          {errors ? `${errors} type error${errors > 1 ? 's' : ''}` : `${diags.length} warning${diags.length > 1 ? 's' : ''}`}
-          {inDiff.length < diags.length && <span className="dim"> ({diags.length - inDiff.length} outside diff)</span>}
+      {inDiff.length > 0 && (
+        <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={inDiff.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
+          {errors ? `${errors} type error${errors > 1 ? 's' : ''}` : `${inDiff.length} warning${inDiff.length > 1 ? 's' : ''}`}
         </span>
       )}
       <label className="viewed" onClick={(e) => e.stopPropagation()}>

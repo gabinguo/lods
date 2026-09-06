@@ -267,6 +267,7 @@ export function App() {
                 key={`${commit}:${f.name}:${f.isPartial ? 'part' : 'full'}`}
                 file={f}
                 languages={meta.languages}
+                diagnostics={meta.diagnostics}
                 // The reference panel eats half the width; split view there is unreadable.
                 diffStyle={sym.current ? 'unified' : diffStyle}
                 viewed={viewed.has(f.name)}

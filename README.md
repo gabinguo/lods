@@ -69,11 +69,11 @@ navigating; `⌫` walks back.
 
 ## Type checking
 
-For TypeScript/JavaScript repos, changed files are type-checked against the
-worktree with the repo's own `tsconfig*.json` (each file is routed to the config
-that includes it). Errors on lines inside the diff render inline; the file header
-shows the total. Definitions, references and hover come from the same TypeScript
-language service, so they match what VS Code would show.
+Off by default. A review is about the change, and a project's existing
+diagnostics belong to whoever owns them, not to the reviewer. Turn it on with
+`"diagnostics": true` in `.review-lods.json` and errors appear inline on changed
+lines only, with a count in the file header. Definitions, references and hover
+are always available and unaffected by this setting.
 
 ## Dependency environment (`.review-lods.json`)
 
@@ -84,6 +84,7 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
 {
   "exclude": ["*.lock", "**/package-lock.json"],
   "collapseOver": 500,
+  "diagnostics": false,
   "typescript": { "root": "packages/web", "tsconfig": ["tsconfig.app.json"] },
   "python": { "venv": ".venv" },
   "languages": {
@@ -98,6 +99,7 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
   project cut the payload from 960 KB to 83 KB.
 - `collapseOver` — files with more changed lines than this start collapsed
   behind a "Show anyway" control (default 500, `0` disables).
+- `diagnostics` — show type errors on changed lines (default `false`).
 - `typescript` — where the tsconfig(s) live. Default: every `tsconfig*.json` in the repo root.
 - `python` — usually unnecessary. If the repository contains Python and
   `pyright-langserver` is on PATH, it is wired up automatically against the

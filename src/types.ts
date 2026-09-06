@@ -30,6 +30,8 @@ export interface Meta {
   languages: string[]
   /** files with more changed lines than this start collapsed */
   collapseOver: number
+  /** whether type errors are shown on changed lines */
+  diagnostics: boolean
   /** exclude globs in effect, so the UI can say what is being hidden */
   excluded: string[]
   /** language servers in use and the environment each is bound to */

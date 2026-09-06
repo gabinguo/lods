@@ -24,6 +24,11 @@ export interface Config {
   exclude?: string[]
   /** Files larger than this many changed lines start collapsed (default 500; 0 disables). */
   collapseOver?: number
+  /**
+   * Show type errors on changed lines. Off by default: a review is about the
+   * change, and a project's existing diagnostics are somebody else's problem.
+   */
+  diagnostics?: boolean
   typescript?: {
     /** directory holding tsconfig*.json, relative to repo root (default: repo root) */
     root?: string
@@ -93,6 +98,7 @@ export function loadConfig(repoRoot: string, override?: string): Config {
   cfg.languages ??= {}
   cfg.exclude ??= []
   cfg.collapseOver ??= 500
+  cfg.diagnostics ??= false
   // Python needs no configuration in the common case: if the repository has
   // Python in it and pyright is installed, wire it up against whichever
   // environment this project uses.

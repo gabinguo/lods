@@ -50,6 +50,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       patchsets: patchsets.all(),
       languages: [...TS_EXT, ...lspExt],
       collapseOver: config.collapseOver ?? 500,
+      diagnostics: config.diagnostics ?? false,
       excluded: config.exclude ?? [],
       environments: Object.entries(config.languages ?? {}).map(([name, l]) => ({
         name,
