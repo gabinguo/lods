@@ -8,6 +8,7 @@ import { lang, type Diagnostic } from '../api'
 import { Thread } from './Thread'
 import { CommentBox } from './CommentBox'
 import { THEME } from './theme'
+import { tokenAtPoint } from './tokenAtPoint'
 
 type Pending = { side: AnnotationSide; lineNumber: number; startLine?: number }
 type Anno = Comment | { pending: Pending } | { diag: Diagnostic }
@@ -189,10 +190,10 @@ export const FileCard = memo(function FileCard(props: Props) {
       className="file"
       id={`file-${file.name}`}
       onContextMenu={(e) => {
-        const at = hovered.current
+        const at = tokenAtPoint(host.current, e.clientX, e.clientY)
         if (!at) return // not over a symbol: leave the browser's own menu alone
         e.preventDefault()
-        props.onTokenMenu({ path: file.name, ...at, x: e.clientX, y: e.clientY })
+        props.onTokenMenu({ path: file.name, line: at.line, col: at.col, symbol: at.symbol, x: e.clientX, y: e.clientY })
       }}
     >
       <div ref={host}>
@@ -239,11 +240,16 @@ export const FileCard = memo(function FileCard(props: Props) {
               const r = row?.getBoundingClientRect()
               setSelBox(r ? { x: r.right + 8, y: r.bottom } : null)
             },
-            onTokenClick: (p, e) => p.side === 'additions' && props.onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
-            onTokenEnter: (p) => {
+            onTokenClick: (p, e) => {
               if (p.side !== 'additions') return
-              hovered.current = { line: p.lineNumber, col: p.lineCharStart, symbol: p.tokenText }
-              props.onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement)
+              const at = tokenAtPoint(host.current, e.clientX, e.clientY)
+              props.onTokenClick(file.name, at?.line ?? p.lineNumber, at?.col ?? p.lineCharStart, at?.symbol ?? p.tokenText, e)
+            },
+            onTokenEnter: (p, e) => {
+              if (p.side !== 'additions') return
+              const at = tokenAtPoint(host.current, e.clientX, e.clientY)
+              hovered.current = { line: at?.line ?? p.lineNumber, col: at?.col ?? p.lineCharStart, symbol: at?.symbol ?? p.tokenText }
+              props.onTokenEnter(file.name, hovered.current.line, hovered.current.col, p.tokenElement)
             },
             onTokenLeave: () => {
               hovered.current = null

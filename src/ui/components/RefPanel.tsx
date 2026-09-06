@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { File } from '@pierre/diffs/react'
 import { lang } from '../api'
+import { tokenAtPoint } from './tokenAtPoint'
 import type { RefTarget } from '../useSymbols'
 import { THEME } from './theme'
 
@@ -25,6 +26,7 @@ const MIN_WIDTH = 320
 
 export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClick, onTokenEnter, onTokenLeave, onTokenMenu }: Props) {
   const hovered = useRef<{ line: number; col: number; symbol: string } | null>(null)
+  const fileBox = useRef<HTMLDivElement>(null)
   const loc = target.locations[target.index]
   const [text, setText] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -102,11 +104,12 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
       )}
       <div
         className="ref-file"
+        ref={fileBox}
         onContextMenu={(e) => {
-          const at = hovered.current
+          const at = tokenAtPoint(fileBox.current, e.clientX, e.clientY)
           if (!at) return
           e.preventDefault()
-          onTokenMenu({ path: loc.path, ...at, x: e.clientX, y: e.clientY })
+          onTokenMenu({ path: loc.path, line: at.line, col: at.col, symbol: at.symbol, x: e.clientX, y: e.clientY })
         }}
       >
         <div className="ref-path mono">{loc.path}:{loc.line}</div>
@@ -118,10 +121,14 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
             options={{
               ...THEME,
               disableFileHeader: true,
-              onTokenClick: (p, e) => onTokenClick(loc.path, p.lineNumber, p.lineCharStart, p.tokenText, e),
-              onTokenEnter: (p) => {
-                hovered.current = { line: p.lineNumber, col: p.lineCharStart, symbol: p.tokenText }
-                onTokenEnter(loc.path, p.lineNumber, p.lineCharStart, p.tokenElement)
+              onTokenClick: (p, e) => {
+                const at = tokenAtPoint(fileBox.current, e.clientX, e.clientY)
+                onTokenClick(loc.path, at?.line ?? p.lineNumber, at?.col ?? p.lineCharStart, at?.symbol ?? p.tokenText, e)
+              },
+              onTokenEnter: (p, e) => {
+                const at = tokenAtPoint(fileBox.current, e.clientX, e.clientY)
+                hovered.current = { line: at?.line ?? p.lineNumber, col: at?.col ?? p.lineCharStart, symbol: at?.symbol ?? p.tokenText }
+                onTokenEnter(loc.path, hovered.current.line, hovered.current.col, p.tokenElement)
               },
               onTokenLeave: () => {
                 hovered.current = null
