@@ -32,6 +32,10 @@ When you want the whole file rather than a window onto it, the **Whole file**
 button in the file header shows every line at once. **Changes only** puts it
 back. Shift-clicking a separator also expands that one gap completely.
 
+Clicking a file header folds the file down to one line, and clicking that line
+opens it again. It stays unviewed: this is for getting a file out of the way,
+not for marking it done.
+
 ## Keys
 
 | key | action |

@@ -103,6 +103,8 @@ export const FileCard = memo(function FileCard(props: Props) {
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
   // Reading a whole file beats clicking every "N unmodified lines" separator.
   const [wholeFile, setWholeFile] = useState(false)
+  // Folded by a click on the header: out of the way for now, still unviewed.
+  const [folded, setFolded] = useState(false)
   // The renderer reports tokens on hover but not on right-click, so remember the
   // last one: the context menu opens where the pointer already is.
   const host = useRef<HTMLDivElement>(null)
@@ -184,15 +186,18 @@ export const FileCard = memo(function FileCard(props: Props) {
     </span>
   )
 
-  if (viewed || collapsed) {
+  if (viewed || collapsed || folded) {
+    const state = viewed ? 'is-viewed' : collapsed ? 'is-collapsed' : 'is-folded'
+    // Clicking the row opens the file again, whatever closed it.
+    const open = () => (folded ? setFolded(false) : collapsed ? props.onExpand() : props.onToggleViewed())
     return (
-      <div className={`file ${viewed ? 'is-viewed' : 'is-collapsed'}`} id={`file-${file.name}`}>
-        <div className="file-collapsed">
+      <div className={`file ${state}`} id={`file-${file.name}`}>
+        <div className="file-collapsed" onClick={open} title="Click to expand">
           <span className="mono">{file.name}</span>
           {collapsed && !viewed ? (
             <span className="row">
               <span className="dim">{changedLines.toLocaleString()} changed lines — collapsed to keep the review fast</span>
-              <button onClick={props.onExpand}>Show anyway</button>
+              <button onClick={(e) => { e.stopPropagation(); props.onExpand() }}>Show anyway</button>
               {header}
             </span>
           ) : (
@@ -214,7 +219,14 @@ export const FileCard = memo(function FileCard(props: Props) {
         props.onTokenMenu({ path: file.name, line: at.line, col: at.col, symbol: at.symbol, x: e.clientX, y: e.clientY })
       }}
     >
-      <div ref={host}>
+      <div
+        ref={host}
+        // The renderer owns the header, inside its shadow root; a click that
+        // passed through it folds the card, like clicking a GitLab file header.
+        onClick={(e) => {
+          if (e.nativeEvent.composedPath().some((n) => n instanceof HTMLElement && n.hasAttribute('data-diffs-header'))) setFolded(true)
+        }}
+      >
         <FileDiff<Anno>
           fileDiff={file}
           options={{
@@ -237,6 +249,7 @@ export const FileCard = memo(function FileCard(props: Props) {
             unsafeCSS: `
               [data-gutter-utility-slot] { justify-content: flex-start; left: 2px; right: auto; width: 1lh; }
               [data-utility-button] { margin-right: 0; width: 1lh; height: 1lh; }
+              [data-diffs-header] { cursor: pointer; }
             `,
             onLineClick: (l) => props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }),
             // Releasing a drag that covered several lines opens the comment
