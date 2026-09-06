@@ -11,7 +11,7 @@ export const api = {
   meta: () => fetch('/api/meta').then(json<Meta>),
   diff: (commit: string) => fetch(`/api/diff?commit=${encodeURIComponent(commit)}`).then(json<{ patch: string }>),
   comments: () => fetch('/api/comments').then(json<Comment[]>),
-  addComment: (c: Omit<Comment, 'id' | 'status' | 'createdAt' | 'replies'>) => send('POST', '/api/comments', c).then(json<Comment>),
+  addComment: (c: Omit<Comment, 'id' | 'status' | 'createdAt' | 'replies' | 'startLine'> & { startLine?: number }) => send('POST', '/api/comments', c).then(json<Comment>),
   updateComment: (id: string, fields: { body?: string; status?: Comment['status'] }) =>
     send('PATCH', `/api/comments/${id}`, fields).then(json<Comment>),
   reply: (id: string, body: string) => send('POST', `/api/comments/${id}/replies`, { body, author: 'you' }).then(json<Comment>),

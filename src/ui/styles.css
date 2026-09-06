@@ -56,12 +56,14 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .file-collapsed { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bg2); flex-wrap: wrap; }
 .viewed { display: flex; gap: 4px; align-items: center; cursor: pointer; user-select: none; }
-.gutter-add { display: block; width: 100%; min-width: 20px; height: 100%; min-height: 20px; padding: 0;
-  line-height: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 3px; cursor: pointer; font-weight: 700; }
+/* The renderer already sizes and places this button in the margin beside the
+   gutter. Overriding its box made it cover the line numbers, so only colour it. */
+.gutter-add { background: var(--accent); color: #fff; border: 0; border-radius: 3px; cursor: pointer; font-weight: 700; padding: 0; }
 .gutter-add:hover { filter: brightness(1.12); }
 .gutter-add:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
 .comment-box, .thread { margin: 6px 12px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: -apple-system, system-ui, sans-serif; }
+.comment-box-heading { font-size: 11px; margin-bottom: 4px; }
 .comment-box textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; }
 .comment-box .row { justify-content: flex-end; margin-top: 6px; }
 .thread.resolved { opacity: .7; }

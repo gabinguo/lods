@@ -31,7 +31,7 @@ node dist/cli.js main..dev  # review a range
 | `e` | copy all comments as markdown |
 | `n` / `p` | next / previous change block |
 | `/` | filter files |
-| `c` | comment on the current change |
+| `c` | comment on the current change (or the selected lines) |
 | `m` | mark a review round |
 | `S` | submit review (publish all drafts) |
 | `?` | help |
@@ -122,6 +122,10 @@ real index is untouched. The sidebar then offers `since N` views: what changed
 after round N, rather than the whole diff again. `since:1..2` compares two rounds.
 
 ## Comments
+
+Drag across line numbers, or click one and shift-click another, to select a
+range and comment on all of it. The comment box says what it will attach to, the
+thread is labelled with the range, and the export quotes every line of it.
 
 A new comment is a **draft**: yours alone, dashed border, hidden from the
 markdown export. Press `S` to submit the review and publish every draft at once,

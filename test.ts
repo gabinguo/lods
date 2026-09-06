@@ -67,6 +67,15 @@ store.update('c1', { status: 'open' })
 assert.match(toMarkdown(store.all()), /why the change/, 'submitted comments are exported')
 assert.match(toMarkdown(store.all()), /\+ export const one = 2/, 'export carries the reviewed line')
 
+// --- a comment can cover a range of lines, and the export quotes all of them ---
+store.add({
+  ...draft, id: 'c2', status: 'open', startLine: 10, lineNumber: 12,
+  lineContent: 'const a = 1\nconst b = 2\nconst c = 3',
+})
+const rangeMd = toMarkdown(store.all())
+assert.match(rangeMd, /### L10-L12/, 'a range comment names both ends')
+assert.match(rangeMd, /\+ const a = 1\n\+ const b = 2\n\+ const c = 3/, 'every line of the range is quoted')
+
 // --- HTTP surface: a comment posted through the API starts as a draft ---
 const app = createApp({ clientDir: repo, base: null })
 const post = await app.request('/api/comments', {
@@ -78,6 +87,21 @@ assert.equal(post.status, 201)
 assert.equal((await post.json()).status, 'draft', 'API comments start as drafts')
 const submitted = await (await app.request('/api/review/submit', { method: 'POST' })).json()
 assert.equal(submitted.published, 1, 'submitting publishes the draft')
+
+// a range comment keeps both ends through the API
+const ranged = await app.request('/api/comments', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ filePath: 'a.ts', side: 'additions', startLine: 10, lineNumber: 12, lineContent: 'x\ny\nz', body: 'range' }),
+})
+assert.equal((await ranged.json()).startLine, 10, 'the range survives a round trip')
+// a start at or past the end is a single-line comment, not a range
+const single = await app.request('/api/comments', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ filePath: 'a.ts', side: 'additions', startLine: 12, lineNumber: 12, lineContent: 'x', body: 'one' }),
+})
+assert.equal((await single.json()).startLine, undefined, 'a one-line range is stored as a plain line')
 assert.equal((await (await app.request('/api/comments')).json())[0].status, 'open')
 
 // --- path safety: the reference panel must not read outside the repo ---

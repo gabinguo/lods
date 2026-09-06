@@ -49,7 +49,11 @@ export interface Comment {
   commit: string
   filePath: string
   side: 'deletions' | 'additions'
+  /** last line of the comment; for a range comment this is the end */
   lineNumber: number
+  /** first line when the comment covers several lines; absent for a single line */
+  startLine?: number
+  /** the commented code: one line, or every line of the range */
   lineContent: string
   body: string
   /** draft = only you can see it, not yet submitted as part of a review */

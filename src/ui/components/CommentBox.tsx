@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 interface Props {
+  /** what this comment will attach to, e.g. "Commenting on lines 121–127" */
+  heading?: string
   placeholder?: string
   initial?: string
   submitLabel?: string
@@ -8,7 +10,7 @@ interface Props {
   onCancel: () => void
 }
 
-export function CommentBox({ placeholder, initial = '', submitLabel = 'Comment', onSubmit, onCancel }: Props) {
+export function CommentBox({ heading, placeholder, initial = '', submitLabel = 'Comment', onSubmit, onCancel }: Props) {
   const [body, setBody] = useState(initial)
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => ref.current?.focus(), [])
@@ -17,6 +19,7 @@ export function CommentBox({ placeholder, initial = '', submitLabel = 'Comment',
 
   return (
     <div className="comment-box">
+      {heading && <div className="comment-box-heading dim">{heading}</div>}
       <textarea
         ref={ref}
         rows={3}

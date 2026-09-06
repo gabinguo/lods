@@ -100,6 +100,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       filePath: b.filePath,
       side: b.side,
       lineNumber: b.lineNumber,
+      ...(b.startLine && b.startLine < b.lineNumber ? { startLine: b.startLine } : {}),
       lineContent: b.lineContent ?? '',
       body: b.body,
       status: b.status === 'open' ? 'open' : 'draft',

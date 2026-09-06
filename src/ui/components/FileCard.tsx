@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 import { FileDiff } from '@pierre/diffs/react'
-import type { AnnotationSide, DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs'
+import type { AnnotationSide, DiffLineAnnotation, FileDiffMetadata, SelectedLineRange } from '@pierre/diffs'
 import type { Comment } from '../../types'
 import type { DiffStyle } from '../App'
 import type { Cursor } from '../hunkNav'
@@ -9,7 +9,7 @@ import { Thread } from './Thread'
 import { CommentBox } from './CommentBox'
 import { THEME } from './theme'
 
-type Pending = { side: AnnotationSide; lineNumber: number }
+type Pending = { side: AnnotationSide; lineNumber: number; startLine?: number }
 type Anno = Comment | { pending: Pending } | { diag: Diagnostic }
 
 export interface SymbolHandlers {
@@ -30,16 +30,18 @@ interface Props extends SymbolHandlers {
   comments: Comment[]
   /** a keyboard request to comment at this cursor; the nonce re-triggers a repeat */
   commentAt: { at: Cursor; nonce: number } | null
-  onAdd: (c: { filePath: string; side: AnnotationSide; lineNumber: number; lineContent: string; body: string }) => void
+  onAdd: (c: { filePath: string; side: AnnotationSide; lineNumber: number; startLine?: number; lineContent: string; body: string }) => void
   onUpdate: (id: string, fields: { body?: string; status?: Comment['status'] }) => void
   onReply: (id: string, body: string) => void
   onDelete: (id: string) => void
   onCursor: (c: Cursor) => void
 }
 
-/** Text of a line by side+number, so exports carry the code being discussed. */
-function lineContent(file: FileDiffMetadata, side: AnnotationSide, n: number): string {
-  const lines = side === 'additions' ? file.additionLines : file.deletionLines
+/** Text of one line by side+number, so exports carry the code being discussed. */
+function oneLine(file: FileDiffMetadata, side: AnnotationSide, n: number): string {
+  // Stored lines keep their trailing newline; strip it or joining a range
+  // leaves a blank line between every quoted line.
+  const lines = (side === 'additions' ? file.additionLines : file.deletionLines).map((l) => l?.replace(/\r?\n$/, ''))
   if (!file.isPartial) return lines[n - 1] ?? ''
   for (const h of file.hunks) {
     const start = side === 'additions' ? h.additionStart : h.deletionStart
@@ -48,6 +50,13 @@ function lineContent(file: FileDiffMetadata, side: AnnotationSide, n: number): s
     if (n >= start && n < start + count) return lines[idx + (n - start)] ?? ''
   }
   return ''
+}
+
+/** Every line a comment covers, so a range comment quotes the whole passage. */
+function lineContent(file: FileDiffMetadata, side: AnnotationSide, from: number, to: number): string {
+  const out: string[] = []
+  for (let n = from; n <= to; n++) out.push(oneLine(file, side, n))
+  return out.join('\n')
 }
 
 function newSideLines(file: FileDiffMetadata): Set<number> {
@@ -59,6 +68,7 @@ function newSideLines(file: FileDiffMetadata): Set<number> {
 export const FileCard = memo(function FileCard(props: Props) {
   const { file, languages, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
   const [pending, setPending] = useState<Pending | null>(null)
+  const [selection, setSelection] = useState<SelectedLineRange | null>(null)
   const [diags, setDiags] = useState<Diagnostic[]>([])
 
   useEffect(() => {
@@ -69,8 +79,22 @@ export const FileCard = memo(function FileCard(props: Props) {
 
   // Open a comment box where the keyboard cursor is, so commenting needs no mouse.
   useEffect(() => {
-    if (commentAt) setPending({ side: commentAt.at.side, lineNumber: commentAt.at.line })
+    if (commentAt) setPending(fromSelection(commentAt.at.side, commentAt.at.line))
   }, [commentAt?.nonce])
+
+  /**
+   * A comment covers the selected lines when there is a selection, the way a
+   * GitLab or GitHub range comment does. Selecting is dragging or shift-clicking
+   * line numbers; with no selection it is just the one line.
+   */
+  function fromSelection(side: AnnotationSide, line: number): Pending {
+    if (!selection) return { side, lineNumber: line }
+    const lo = Math.min(selection.start, selection.end)
+    const hi = Math.max(selection.start, selection.end)
+    // Only treat it as a range when the clicked line belongs to the selection.
+    if (line < lo || line > hi || lo === hi) return { side, lineNumber: line }
+    return { side, lineNumber: hi, startLine: lo }
+  }
 
   const shown = newSideLines(file)
   const inDiff = diags.filter((d) => shown.has(d.line))
@@ -126,7 +150,11 @@ export const FileCard = memo(function FileCard(props: Props) {
             stickyHeader: true,
             expansionLineCount: 20,
             enableGutterUtility: true,
+            // Drag or shift-click line numbers to select a range, then comment
+            // on all of it — the way a GitLab or GitHub range comment works.
+            enableLineSelection: true,
             onLineClick: (l) => props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }),
+            onLineSelected: setSelection,
             onTokenClick: (p, e) => p.side === 'additions' && props.onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
             onTokenEnter: (p) => p.side === 'additions' && props.onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement),
             onTokenLeave: props.onTokenLeave,
@@ -140,7 +168,7 @@ export const FileCard = memo(function FileCard(props: Props) {
               aria-label="Comment on this line"
               onClick={() => {
                 const l = getHoveredLine()
-                if (l) setPending({ side: l.side, lineNumber: l.lineNumber })
+                if (l) setPending(fromSelection(l.side, l.lineNumber))
               }}
             >
               +
@@ -150,8 +178,10 @@ export const FileCard = memo(function FileCard(props: Props) {
             const m = a.metadata
             if ('pending' in m) {
               const pen = m.pending
+              const span = pen.startLine ? `lines ${pen.startLine}–${pen.lineNumber}` : `line ${pen.lineNumber}`
               return (
                 <CommentBox
+                  heading={`Commenting on ${span}`}
                   placeholder="Draft a comment… (⌘↵ to save, Esc to cancel)"
                   submitLabel="Add draft"
                   onSubmit={(body) => {
@@ -159,10 +189,12 @@ export const FileCard = memo(function FileCard(props: Props) {
                       filePath: file.name,
                       side: pen.side,
                       lineNumber: pen.lineNumber,
-                      lineContent: lineContent(file, pen.side, pen.lineNumber),
+                      startLine: pen.startLine,
+                      lineContent: lineContent(file, pen.side, pen.startLine ?? pen.lineNumber, pen.lineNumber),
                       body,
                     })
                     setPending(null)
+                    setSelection(null)
                   }}
                   onCancel={() => setPending(null)}
                 />

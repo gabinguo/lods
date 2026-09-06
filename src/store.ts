@@ -66,7 +66,9 @@ export function toMarkdown(all: Comment[]): string {
     out.push(`## ${file}`, '')
     for (const c of list.sort((a, b) => a.lineNumber - b.lineNumber)) {
       const sign = c.side === 'additions' ? '+' : '-'
-      out.push(`### L${c.lineNumber} (${c.status})`, '```', `${sign} ${c.lineContent}`, '```', c.body)
+      const where = c.startLine ? `L${c.startLine}-L${c.lineNumber}` : `L${c.lineNumber}`
+      const code = c.lineContent.split('\n').map((l) => `${sign} ${l}`).join('\n')
+      out.push(`### ${where} (${c.status})`, '```', code, '```', c.body)
       for (const r of c.replies) out.push(`> **${r.author}:** ${r.body}`)
       out.push('')
     }

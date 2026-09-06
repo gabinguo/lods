@@ -25,7 +25,7 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
   return (
     <div className={`thread ${resolved ? 'resolved' : ''} ${draft ? 'draft' : ''}`} id={`comment-${c.id}`}>
       <div className="msg">
-        <div className="meta"><b>you</b> <span className="dim">{ago(c.createdAt)}</span>{draft && <span className="tag draft-tag">draft</span>}{resolved && <span className="tag">resolved</span>}</div>
+        <div className="meta"><b>you</b> <span className="dim">{c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`}</span> <span className="dim">{ago(c.createdAt)}</span>{draft && <span className="tag draft-tag">draft</span>}{resolved && <span className="tag">resolved</span>}</div>
         {mode === 'edit' ? (
           <CommentBox initial={c.body} submitLabel="Save" onSubmit={(body) => { onUpdate(c.id, { body }); setMode('view') }} onCancel={() => setMode('view')} />
         ) : (
