@@ -144,10 +144,9 @@ after round N, rather than the whole diff again. `since:1..2` compares two round
 
 ## Comments
 
-To comment on several lines, select them by dragging across the line numbers or
-clicking one and shift-clicking another. A **Comment on lines N–M** button
-appears by the selection. Shift-clicking the `+` in the gutter extends from the
-last one you pressed, and `c` comments on whatever is selected.
+To comment on several lines, press in the gutter and drag down. Releasing opens
+the comment box for the lines you covered. Shift-clicking a second line number
+does the same without dragging, and `c` comments on whatever is selected.
 
 The comment box says what it will attach to, the thread is labelled with the
 range, and the export quotes every line of it.

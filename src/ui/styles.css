@@ -62,8 +62,8 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .gutter-add {
   background: var(--accent); color: #fff; border: 0; border-radius: 3px; padding: 0;
   cursor: pointer; font-weight: 600; line-height: 1; opacity: .92;
-  transform: translateX(62%);
   box-shadow: 0 0 0 2px var(--bg);
+  touch-action: none;
 }
 .gutter-add:hover { filter: brightness(1.12); }
 .gutter-add:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }

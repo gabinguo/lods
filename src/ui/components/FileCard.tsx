@@ -41,6 +41,32 @@ interface Props extends SymbolHandlers {
   onCursor: (c: Cursor) => void
 }
 
+/**
+ * Which line the pointer is level with. Matching on vertical position rather
+ * than on what is directly under the cursor, because the drag runs down the
+ * gutter and gutter cells carry no line number of their own — and because the
+ * pointer may leave the file horizontally mid-drag.
+ */
+function lineAt(hostEl: HTMLElement | null, y: number, side: AnnotationSide): number | null {
+  const sr = hostEl?.querySelector('diffs-container')?.shadowRoot
+  if (!sr) return null
+  let best: { line: number; distance: number } | null = null
+  for (const row of sr.querySelectorAll<HTMLElement>('[data-line]')) {
+    const type = row.dataset.lineType ?? ''
+    // Context lines belong to both sides; changed lines only to their own.
+    if (type.startsWith('change') && (type.includes('deletion') ? 'deletions' : 'additions') !== side) continue
+    const n = Number(row.dataset.line)
+    if (!Number.isFinite(n) || n <= 0) continue
+    const r = row.getBoundingClientRect()
+    if (r.height === 0) continue
+    if (y >= r.top && y <= r.bottom) return n
+    // Past the end of the file, keep the nearest row so the drag still lands.
+    const distance = y < r.top ? r.top - y : y - r.bottom
+    if (!best || distance < best.distance) best = { line: n, distance }
+  }
+  return best?.line ?? null
+}
+
 /** Text of one line by side+number, so exports carry the code being discussed. */
 function oneLine(file: FileDiffMetadata, side: AnnotationSide, n: number): string {
   // Stored lines keep their trailing newline; strip it or joining a range
@@ -82,6 +108,7 @@ export const FileCard = memo(function FileCard(props: Props) {
   // covers everything between. Selecting line numbers works too, but it is a
   // gesture nobody discovers; this one is on the control you already clicked.
   const anchor = useRef<{ side: AnnotationSide; line: number } | null>(null)
+  const drag = useRef<{ side: AnnotationSide; from: number; to: number } | null>(null)
   const [diags, setDiags] = useState<Diagnostic[]>([])
 
   useEffect(() => {
@@ -180,7 +207,28 @@ export const FileCard = memo(function FileCard(props: Props) {
             // Drag or shift-click line numbers to select a range, then comment
             // on all of it — the way a GitLab or GitHub range comment works.
             enableLineSelection: true,
+            // Selection is driven from here so dragging the comment button can
+            // paint the range as it goes, not just when the pointer is released.
+            controlledSelection: true,
+            // The comment control ships pinned to the right of the gutter, where
+            // it lands on top of the line numbers and is a poor drag target.
+            // Move it to the empty left side of the gutter and give it the full
+            // row height, so it can be hit and dragged without hiding anything.
+            unsafeCSS: `
+              [data-gutter-utility-slot] { justify-content: flex-start; left: 2px; right: auto; width: 1lh; }
+              [data-utility-button] { margin-right: 0; width: 1lh; height: 1lh; }
+            `,
             onLineClick: (l) => props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }),
+            // Releasing a drag that covered several lines opens the comment
+            // there and then: pressing in the gutter and dragging is the
+            // gesture people arrive expecting, and it should finish the job.
+            onLineSelectionEnd: (range) => {
+              if (!range || range.start === range.end) return
+              const lo = Math.min(range.start, range.end)
+              const hi = Math.max(range.start, range.end)
+              anchor.current = { side: 'additions', line: hi }
+              setPending({ side: 'additions', lineNumber: hi, startLine: lo })
+            },
             onLineSelected: (range) => {
               setSelection(range)
               // Anchor the range action to the last selected row, so it appears
@@ -202,19 +250,39 @@ export const FileCard = memo(function FileCard(props: Props) {
               props.onTokenLeave()
             },
           }}
+          selectedLines={selection}
           lineAnnotations={annotations}
           renderHeaderMetadata={() => header}
           renderGutterUtility={(getHoveredLine) => (
             <button
               className="gutter-add"
-              title="Comment on this line · shift-click another to cover a range · or press c"
+              title="Comment on this line · drag down to cover several · or press c"
               aria-label="Comment on this line"
-              onClick={(e) => {
+              onPointerDown={(e) => {
                 const l = getHoveredLine()
-                if (!l) return
-                const next = fromSelection(l.side, l.lineNumber, e.shiftKey)
-                if (!e.shiftKey) anchor.current = { side: l.side, line: l.lineNumber }
-                setPending(next)
+                if (!l || e.button !== 0) return
+                e.preventDefault()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                drag.current = { side: l.side, from: l.lineNumber, to: l.lineNumber }
+                if (e.shiftKey && anchor.current?.side === l.side) drag.current.from = anchor.current.line
+                setSelection({ start: drag.current.from, end: drag.current.to })
+              }}
+              onPointerMove={(e) => {
+                const d = drag.current
+                if (!d) return
+                const line = lineAt(host.current, e.clientY, d.side)
+                if (line == null || line === d.to) return
+                d.to = line
+                setSelection({ start: Math.min(d.from, d.to), end: Math.max(d.from, d.to) })
+              }}
+              onPointerUp={() => {
+                const d = drag.current
+                drag.current = null
+                if (!d) return
+                const lo = Math.min(d.from, d.to)
+                const hi = Math.max(d.from, d.to)
+                anchor.current = { side: d.side, line: hi }
+                setPending(lo === hi ? { side: d.side, lineNumber: hi } : { side: d.side, lineNumber: hi, startLine: lo })
               }}
             >
               +
