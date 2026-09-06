@@ -6,11 +6,24 @@ export interface Commit {
   subject: string
 }
 
+export interface Patchset {
+  /** 1-based round number, shown to the reviewer */
+  n: number
+  /** git tree object of the worktree at that moment */
+  tree: string
+  at: number
+  label?: string
+}
+
 export interface Meta {
   repoName: string
   branch: string
   base: string | null
   commits: Commit[]
+  /** review rounds, oldest first — each is a remembered worktree state */
+  patchsets: Patchset[]
+  /** file extensions with language intelligence available */
+  languages: string[]
 }
 
 export interface Reply {
@@ -29,7 +42,8 @@ export interface Comment {
   lineNumber: number
   lineContent: string
   body: string
-  status: 'open' | 'resolved'
+  /** draft = only you can see it, not yet submitted as part of a review */
+  status: 'draft' | 'open' | 'resolved'
   createdAt: number
   replies: Reply[]
 }

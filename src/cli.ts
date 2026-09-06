@@ -10,6 +10,7 @@ const { values, positionals } = parseArgs({
     port: { type: 'string', short: 'p', default: '0' },
     host: { type: 'string', default: '127.0.0.1' },
     'no-open': { type: 'boolean', default: false },
+    config: { type: 'string', short: 'c' },
     help: { type: 'boolean', short: 'h' },
   },
   allowPositionals: true,
@@ -25,7 +26,12 @@ Usage: review-lods [base] [options]
                        worktree against HEAD.
   -p, --port <port>    Port (default: random free port)
       --host <host>    Bind address (default: 127.0.0.1)
-      --no-open        Don't open the browser`)
+      --no-open        Don't open the browser
+  -c, --config <file>  Language/environment config (default: .review-lods.json in the repo)
+
+Config example (.review-lods.json):
+  { "typescript": { "root": "packages/web" },
+    "python": { "venv": ".venv" } }`)
   process.exit(0)
 }
 
@@ -40,6 +46,7 @@ const port = await startServer({
   host: values.host,
   clientDir: resolve(here, 'client'),
   base: positionals[0] ?? null,
+  config: values.config,
 })
 const url = `http://${values.host === '0.0.0.0' ? '127.0.0.1' : values.host}:${port}`
 console.log(`review-lods running at ${url}`)

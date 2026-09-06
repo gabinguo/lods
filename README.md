@@ -29,9 +29,69 @@ node dist/cli.js main..dev  # review a range
 | `v` | mark current file viewed (collapses it) |
 | `s` | split / unified |
 | `e` | copy all comments as markdown |
+| `n` / `p` | next / previous change block |
+| `/` | filter files |
+| `m` | mark a review round |
+| `S` | submit review (publish all drafts) |
 | `?` | help |
+| `⌘`+click | go to definition → opens the **Reference** panel |
+| `⌥`+click | find references |
+| hover | type info |
+| `⌫` / `Esc` | back / close Reference panel |
+
+## Change vs Reference
+
+The centre column is the **change** (the MR): the diff you are reviewing,
+commentable. The right-hand **Reference** panel (purple stripe, `REFERENCE`
+badge) is read-only code you navigated to for context. It is never part of the
+change and cannot be commented on. ⌘+click inside the Reference panel keeps
+navigating; `⌫` walks back.
+
+## Type checking
+
+For TypeScript/JavaScript repos, changed files are type-checked against the
+worktree with the repo's own `tsconfig*.json` (each file is routed to the config
+that includes it). Errors on lines inside the diff render inline; the file header
+shows the total. Definitions, references and hover come from the same TypeScript
+language service, so they match what VS Code would show.
+
+## Dependency environment (`.review-lods.json`)
+
+Review-time navigation must see the same dependencies as development time, so
+point the tool at them. Optional file in the repo root (or pass `-c file`):
+
+```json
+{
+  "typescript": { "root": "packages/web", "tsconfig": ["tsconfig.app.json"] },
+  "python": { "venv": ".venv" },
+  "languages": {
+    "go": { "command": ["gopls"], "extensions": [".go"] },
+    "rust": { "command": ["rust-analyzer"], "extensions": [".rs"], "root": "crates/core" }
+  }
+}
+```
+
+- `typescript` — where the tsconfig(s) live. Default: every `tsconfig*.json` in the repo root.
+- `python` — sugar for a `pyright-langserver` entry bound to that venv (or `"interpreter": "/path/python"`).
+  Needs `pyright` on PATH (`npm i -g pyright` or `pip install pyright`).
+- `languages` — any LSP server on stdio: `command`, `extensions`, optional `root`, `settings`, `env`.
+  Same four operations (definition / references / hover / diagnostics) work for all of them.
+
+Files with no configured language still diff and comment fine; symbol requests return 501 with a hint.
+
+## Review rounds
+
+Press `m` to mark a review round. The worktree is hashed into a git tree object
+through a throwaway index, so tracked and untracked files are captured and your
+real index is untouched. The sidebar then offers `since N` views: what changed
+after round N, rather than the whole diff again. `since:1..2` compares two rounds.
 
 ## Comments
+
+A new comment is a **draft**: yours alone, dashed border, hidden from the
+markdown export. Press `S` to submit the review and publish every draft at once,
+the way you send one round of feedback instead of a stream of half-thoughts.
+Individual drafts can be submitted from the thread.
 
 Stored in `.git/review-lods/comments.json`: survive restarts, never committed.
 
@@ -39,16 +99,50 @@ API for agents (or scripts):
 
 ```
 GET    /api/comments
-POST   /api/comments                {filePath, side, lineNumber, lineContent, body, commit}
-PATCH  /api/comments/:id            {body?, status?: 'open'|'resolved'}
+POST   /api/comments                {filePath, side, lineNumber, lineContent, body, commit, status?}
+PATCH  /api/comments/:id            {body?, status?: 'draft'|'open'|'resolved'}
 POST   /api/comments/:id/replies    {body, author?}
 DELETE /api/comments/:id
+POST   /api/review/submit           → {published}     publish every draft
+GET    /api/patchsets                                (rounds are in /api/meta)
+POST   /api/patchsets               {label?}        mark a review round
 GET    /api/export.md
+
+GET    /api/lang/definition?path&line&col   → [{path, line, col, preview, name, kind}]
+GET    /api/lang/references?path&line&col
+GET    /api/lang/hover?path&line&col        → {text, docs}
+GET    /api/lang/diagnostics?path           → [{line, col, message, code, severity}]
+GET    /api/file?path                       → {path, text}   (worktree, repo-relative only)
 ```
+
+`line` is 1-based, `col` is 0-based, positions refer to the new/worktree side.
+
+## Agent skills
+
+`skills/` holds two skills for coding agents:
+
+- `review-lods-start` — launch a review and hand the URL over, then wait.
+- `review-lods-finish` — read the submitted comments, apply the changes, reply,
+  and resolve each thread.
+
+## Tests
+
+```bash
+npm run check
+```
+
+Typechecks both projects, then runs `test.ts`: a real review against a throwaway
+git repository covering diffs, review rounds, draft visibility, the HTTP surface,
+and the path-escape guard.
 
 ## Why not diffx / GitLab MR
 
-diffx is a fine worktree diff viewer but has no notion of commits, loses
-comments on restart, and is mouse-first. GitLab MRs have the model right but
-render slowly on large diffs. review-lods takes the Gerrit/GitLab review model
-and runs it locally with a fast renderer.
+diffx is a fine worktree diff viewer but has no notion of commits or review
+rounds, loses comments on restart, is mouse-first, and shows you a diff with no
+way to look at the code around it. GitLab MRs have the review model right but
+render slowly on large diffs.
+
+review-lods takes the Gerrit/GitLab review model — commits, review rounds,
+drafts submitted as one round of feedback — runs it locally on a fast renderer,
+and adds the thing both of them lack: your editor's understanding of the code,
+so you can jump to a definition while reviewing instead of guessing.

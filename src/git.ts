@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { basename, join, resolve, sep } from 'node:path'
 import type { Commit } from './types.js'
 
 const MAX = 50 * 1024 * 1024
@@ -88,4 +88,44 @@ function untrackedDiff(): string {
     })
     .filter(Boolean)
     .join('\n')
+}
+
+/** Read a worktree file, refusing paths that escape the repo. Returns null when missing/binary. */
+export function readWorktreeFile(path: string): string | null {
+  const root = repoRoot()
+  const abs = resolve(root, path)
+  if (!abs.startsWith(root + sep) && abs !== root) return null
+  try {
+    const buf = readFileSync(abs)
+    return buf.subarray(0, 8192).includes(0) ? null : buf.toString('utf-8')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Hash the whole worktree (tracked + untracked, minus ignored) as a git tree
+ * object without touching the real index. Cheap way to remember "what I
+ * reviewed" so the next round can show only what changed since.
+ */
+export function worktreeTree(): string {
+  mkdirSync(join(gitDir(), 'review-lods'), { recursive: true })
+  const tmp = join(gitDir(), 'review-lods', `index-${process.pid}`)
+  const env = { ...process.env, GIT_INDEX_FILE: tmp }
+  try {
+    execFileSync('git', ['read-tree', 'HEAD'], { env, stdio: 'pipe' })
+    execFileSync('git', ['add', '-A'], { env, stdio: 'pipe', cwd: repoRoot() })
+    return execFileSync('git', ['write-tree'], { env, encoding: 'utf-8', stdio: 'pipe' }).trim()
+  } finally {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      /* not created */
+    }
+  }
+}
+
+/** Diff between a remembered tree and either another tree or the worktree now. */
+export function treeDiff(from: string, to?: string): string {
+  return git(['diff', ...DIFF_FLAGS, from, to ?? worktreeTree()])
 }

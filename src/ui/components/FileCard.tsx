@@ -1,16 +1,26 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { FileDiff } from '@pierre/diffs/react'
 import type { AnnotationSide, DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs'
 import type { Comment } from '../../types'
 import type { DiffStyle } from '../App'
+import { lang, type Diagnostic } from '../api'
 import { Thread } from './Thread'
 import { CommentBox } from './CommentBox'
+import { THEME } from './theme'
 
 type Pending = { side: AnnotationSide; lineNumber: number }
-type Anno = Comment | { pending: Pending }
+type Anno = Comment | { pending: Pending } | { diag: Diagnostic }
 
-interface Props {
+export interface SymbolHandlers {
+  onTokenClick: (path: string, line: number, col: number, symbol: string, e: MouseEvent) => void
+  onTokenEnter: (path: string, line: number, col: number, el: HTMLElement) => void
+  onTokenLeave: () => void
+}
+
+interface Props extends SymbolHandlers {
   file: FileDiffMetadata
+  /** extensions the server can type-check */
+  languages: string[]
   diffStyle: DiffStyle
   viewed: boolean
   onToggleViewed: () => void
@@ -34,18 +44,46 @@ function lineContent(file: FileDiffMetadata, side: AnnotationSide, n: number): s
   return ''
 }
 
-export const FileCard = memo(function FileCard({ file, diffStyle, viewed, onToggleViewed, comments, onAdd, onUpdate, onReply, onDelete }: Props) {
+/** New-side line numbers that appear in the diff (only those can carry an annotation). */
+function newSideLines(file: FileDiffMetadata): Set<number> {
+  const s = new Set<number>()
+  for (const h of file.hunks) for (let i = 0; i < h.additionCount; i++) s.add(h.additionStart + i)
+  return s
+}
+
+export const FileCard = memo(function FileCard({ file, languages, diffStyle, viewed, onToggleViewed, comments, onAdd, onUpdate, onReply, onDelete, onTokenClick, onTokenEnter, onTokenLeave }: Props) {
   const [pending, setPending] = useState<Pending | null>(null)
+  const [diags, setDiags] = useState<Diagnostic[]>([])
+
+  // Type-check the new version of changed TS/JS files; deleted files have no new version.
+  useEffect(() => {
+    const ext = file.name.slice(file.name.lastIndexOf('.'))
+    if (!languages.includes(ext) || file.type === 'deleted') return
+    lang.diagnostics(file.name).then(setDiags).catch(() => setDiags([]))
+  }, [file.name, file.type, languages])
+
+  const shown = newSideLines(file)
+  const inDiff = diags.filter((d) => shown.has(d.line))
 
   const annotations = [
     ...comments.map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
+    ...inDiff.map((d) => ({ side: 'additions' as const, lineNumber: d.line, metadata: { diag: d } as Anno })),
     ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
   ] as DiffLineAnnotation<Anno>[]
 
-  const viewedBox = (
-    <label className="viewed" onClick={(e) => e.stopPropagation()}>
-      <input type="checkbox" checked={viewed} onChange={onToggleViewed} /> viewed
-    </label>
+  const errors = diags.filter((d) => d.severity === 'error').length
+  const header = (
+    <span className="row">
+      {diags.length > 0 && (
+        <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={diags.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
+          {errors ? `${errors} type error${errors > 1 ? 's' : ''}` : `${diags.length} warning${diags.length > 1 ? 's' : ''}`}
+          {inDiff.length < diags.length && <span className="dim"> ({diags.length - inDiff.length} outside diff)</span>}
+        </span>
+      )}
+      <label className="viewed" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" checked={viewed} onChange={onToggleViewed} /> viewed
+      </label>
+    </span>
   )
 
   return (
@@ -53,21 +91,24 @@ export const FileCard = memo(function FileCard({ file, diffStyle, viewed, onTogg
       {viewed ? (
         <div className="file-collapsed">
           <span className="mono">{file.name}</span>
-          {viewedBox}
+          {header}
         </div>
       ) : (
         <FileDiff<Anno>
           fileDiff={file}
           options={{
+            ...THEME,
             diffStyle,
             stickyHeader: true,
             expansionLineCount: 20,
             enableGutterUtility: true,
-            theme: { dark: 'github-dark', light: 'github-light' },
-            themeType: 'system',
+            // Symbol navigation only makes sense on the new side: that's what exists in the worktree.
+            onTokenClick: (p, e) => p.side === 'additions' && onTokenClick(file.name, p.lineNumber, p.lineCharStart, p.tokenText, e),
+            onTokenEnter: (p) => p.side === 'additions' && onTokenEnter(file.name, p.lineNumber, p.lineCharStart, p.tokenElement),
+            onTokenLeave,
           }}
           lineAnnotations={annotations}
-          renderHeaderMetadata={() => viewedBox}
+          renderHeaderMetadata={() => header}
           renderGutterUtility={(getHoveredLine) => (
             <button
               className="gutter-add"
@@ -80,11 +121,13 @@ export const FileCard = memo(function FileCard({ file, diffStyle, viewed, onTogg
             </button>
           )}
           renderAnnotation={(a) => {
-            if ('pending' in a.metadata) {
-              const p = a.metadata.pending
+            const m = a.metadata
+            if ('pending' in m) {
+              const p = m.pending
               return (
                 <CommentBox
-                  placeholder="Leave a comment… (⌘↵ to submit, Esc to cancel)"
+                  placeholder="Draft a comment… (⌘↵ to save, Esc to cancel)"
+                  submitLabel="Add draft"
                   onSubmit={(body) => {
                     onAdd({ filePath: file.name, side: p.side, lineNumber: p.lineNumber, lineContent: lineContent(file, p.side, p.lineNumber), body })
                     setPending(null)
@@ -93,7 +136,14 @@ export const FileCard = memo(function FileCard({ file, diffStyle, viewed, onTogg
                 />
               )
             }
-            return <Thread comment={a.metadata} onUpdate={onUpdate} onReply={onReply} onDelete={onDelete} />
+            if ('diag' in m) {
+              return (
+                <div className={`diag ${m.diag.severity}`}>
+                  <b>{m.diag.severity === 'error' ? 'TS error' : 'TS warning'} {m.diag.code}</b> {m.diag.message}
+                </div>
+              )
+            }
+            return <Thread comment={m} onUpdate={onUpdate} onReply={onReply} onDelete={onDelete} />
           }}
         />
       )}

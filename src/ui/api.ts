@@ -1,4 +1,4 @@
-import type { Comment, Meta } from '../types'
+import type { Comment, Meta, Patchset } from '../types'
 
 const json = async <T>(r: Response): Promise<T> => {
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
@@ -17,4 +17,18 @@ export const api = {
   reply: (id: string, body: string) => send('POST', `/api/comments/${id}/replies`, { body, author: 'you' }).then(json<Comment>),
   deleteComment: (id: string) => send('DELETE', `/api/comments/${id}`).then(json<{ ok: true }>),
   exportMd: () => fetch('/api/export.md').then((r) => r.text()),
+  markRound: () => send('POST', '/api/patchsets').then(json<Patchset>),
+  submitReview: () => send('POST', '/api/review/submit').then(json<{ published: number }>),
+}
+
+export interface Location { path: string; external: boolean; line: number; col: number; name?: string; kind?: string; preview: string }
+export interface Diagnostic { line: number; col: number; message: string; code: number; severity: 'error' | 'warning' }
+
+const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
+export const lang = {
+  definition: (path: string, line: number, col: number) => fetch(`/api/lang/definition?${q({ path, line, col })}`).then(json<Location[]>),
+  references: (path: string, line: number, col: number) => fetch(`/api/lang/references?${q({ path, line, col })}`).then(json<Location[]>),
+  hover: (path: string, line: number, col: number) => fetch(`/api/lang/hover?${q({ path, line, col })}`).then(json<{ text: string; docs: string } | null>),
+  diagnostics: (path: string) => fetch(`/api/lang/diagnostics?${q({ path })}`).then(json<Diagnostic[]>),
+  file: (path: string) => fetch(`/api/file?${q({ path })}`).then(json<{ path: string; text: string }>),
 }

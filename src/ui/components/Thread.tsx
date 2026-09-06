@@ -20,11 +20,12 @@ const ago = (t: number) => {
 export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
   const [mode, setMode] = useState<'view' | 'edit' | 'reply'>('view')
   const resolved = c.status === 'resolved'
+  const draft = c.status === 'draft'
 
   return (
-    <div className={`thread ${resolved ? 'resolved' : ''}`} id={`comment-${c.id}`}>
+    <div className={`thread ${resolved ? 'resolved' : ''} ${draft ? 'draft' : ''}`} id={`comment-${c.id}`}>
       <div className="msg">
-        <div className="meta"><b>you</b> <span className="dim">{ago(c.createdAt)}</span>{resolved && <span className="tag">resolved</span>}</div>
+        <div className="meta"><b>you</b> <span className="dim">{ago(c.createdAt)}</span>{draft && <span className="tag draft-tag">draft</span>}{resolved && <span className="tag">resolved</span>}</div>
         {mode === 'edit' ? (
           <CommentBox initial={c.body} submitLabel="Save" onSubmit={(body) => { onUpdate(c.id, { body }); setMode('view') }} onCancel={() => setMode('view')} />
         ) : (
@@ -41,6 +42,7 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
         <CommentBox placeholder="Reply…" submitLabel="Reply" onSubmit={(body) => { onReply(c.id, body); setMode('view') }} onCancel={() => setMode('view')} />
       ) : (
         <div className="row actions">
+          {draft && <button className="primary" onClick={() => onUpdate(c.id, { status: 'open' })}>submit</button>}
           <button onClick={() => setMode('reply')}>reply</button>
           <button onClick={() => setMode('edit')}>edit</button>
           <button onClick={() => onUpdate(c.id, { status: resolved ? 'open' : 'resolved' })}>{resolved ? 'reopen' : 'resolve'}</button>

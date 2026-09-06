@@ -1,23 +1,49 @@
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { branch, commitDiff, gitDir, listCommits, rangeDiff, repoName } from './git.js'
-import { CommentStore, toMarkdown } from './store.js'
+import { branch, commitDiff, gitDir, listCommits, rangeDiff, repoName, treeDiff, worktreeTree } from './git.js'
+import { CommentStore, PatchsetStore, toMarkdown } from './store.js'
+import { Workspace } from './lang.js'
+import { LspClient } from './lsp.js'
+import { loadConfig } from './config.js'
+import { readWorktreeFile, repoRoot } from './git.js'
 import type { Comment } from './types.js'
 
-export function createApp(opts: { clientDir: string; base: string | null }) {
+export function createApp(opts: { clientDir: string; base: string | null; config?: string }) {
   const app = new Hono()
+  const root = repoRoot()
+  const config = loadConfig(root, opts.config)
+  const TS_EXT = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
+  const lspExt = Object.values(config.languages ?? {}).flatMap((l) => l.extensions)
   const store = new CommentStore(join(gitDir(), 'review-lods', 'comments.json'))
+  const patchsets = new PatchsetStore(join(gitDir(), 'review-lods', 'patchsets.json'))
 
   app.get('/api/meta', (c) =>
-    c.json({ repoName: repoName(), branch: branch(), base: opts.base, commits: opts.base ? listCommits(opts.base) : [] }),
+    c.json({ repoName: repoName(), branch: branch(), base: opts.base, commits: opts.base ? listCommits(opts.base) : [], patchsets: patchsets.all(), languages: [...TS_EXT, ...lspExt] }),
   )
 
   app.get('/api/diff', (c) => {
     const commit = c.req.query('commit')
-    const patch = commit && commit !== 'all' ? commitDiff(commit) : rangeDiff(opts.base)
+    let patch: string
+    // `since:N` = what changed after review round N. `since:N..M` compares two rounds.
+    const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
+    if (since) {
+      const from = since[1] ? patchsets.get(Number(since[1])) : patchsets.latest()
+      if (!from) return c.json({ error: since[1] ? `no review round ${since[1]}` : 'no review rounds yet — press m to mark one' }, 404)
+      const to = since[2] ? patchsets.get(Number(since[2])) : null
+      if (since[2] && !to) return c.json({ error: `no review round ${since[2]}` }, 404)
+      patch = treeDiff(from.tree, to?.tree)
+    } else {
+      patch = commit && commit !== 'all' ? commitDiff(commit) : rangeDiff(opts.base)
+    }
     return c.json({ patch })
+  })
+
+  // "Mark reviewed": remember the worktree as it is now, as a new review round.
+  app.post('/api/patchsets', async (c) => {
+    const { label } = await c.req.json<{ label?: string }>().catch(() => ({ label: undefined }))
+    return c.json(patchsets.add(worktreeTree(), label), 201)
   })
 
   app.get('/api/comments', (c) => c.json(store.all()))
@@ -33,7 +59,7 @@ export function createApp(opts: { clientDir: string; base: string | null }) {
       lineNumber: b.lineNumber,
       lineContent: b.lineContent ?? '',
       body: b.body,
-      status: 'open',
+      status: b.status === 'open' ? 'open' : 'draft',
       createdAt: Date.now(),
       replies: [],
     }
@@ -55,6 +81,81 @@ export function createApp(opts: { clientDir: string; base: string | null }) {
 
   app.delete('/api/comments/:id', (c) => (store.remove(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404)))
 
+  // --- language intelligence ---
+  // TypeScript/JS: in-process language service. Anything else: an LSP server from .review-lods.json.
+  interface Provider {
+    definition(p: string, l: number, c: number): unknown
+    references(p: string, l: number, c: number): unknown
+    hover(p: string, l: number, c: number): unknown
+    diagnostics(p: string): unknown
+  }
+  let ts: Workspace | null | undefined
+  let tsError = ''
+  const lsps = new Map<string, LspClient>()
+  const provider = (path: string): Provider | string => {
+    const ext = extname(path)
+    if (TS_EXT.includes(ext)) {
+      if (ts === undefined) {
+        try {
+          const tsRoot = config.typescript?.root ? join(root, config.typescript.root) : root
+          ts = new Workspace(tsRoot, { tsconfig: config.typescript?.tsconfig })
+        } catch (e) {
+          ts = null
+          tsError = (e as Error).message
+        }
+      }
+      return ts ? ts.for(path) : tsError
+    }
+    for (const [name, cfg] of Object.entries(config.languages ?? {})) {
+      if (!cfg.extensions.includes(ext)) continue
+      let client = lsps.get(name)
+      if (!client) lsps.set(name, (client = new LspClient(name, cfg, root)))
+      return client
+    }
+    return `no language server for ${ext || path} — add one under "languages" in .review-lods.json`
+  }
+  process.on('exit', () => lsps.forEach((c) => c.dispose()))
+
+  const at = (c: { req: { query: (k: string) => string | undefined } }) => ({
+    path: c.req.query('path') ?? '',
+    line: Number(c.req.query('line')),
+    col: Number(c.req.query('col')),
+  })
+
+  app.get('/api/lang/:op', async (c) => {
+    const { path, line, col } = at(c)
+    if (!path) return c.json({ error: 'path required' }, 400)
+    const l = provider(path)
+    if (typeof l === 'string') return c.json({ error: l }, 501)
+    try {
+      switch (c.req.param('op')) {
+        case 'definition': return c.json(await l.definition(path, line, col))
+        case 'references': return c.json(await l.references(path, line, col))
+        case 'hover': return c.json(await l.hover(path, line, col))
+        case 'diagnostics': return c.json(await l.diagnostics(path))
+        default: return c.json({ error: 'unknown op' }, 404)
+      }
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 422)
+    }
+  })
+
+  app.get('/api/file', (c) => {
+    const path = c.req.query('path') ?? ''
+    const text = readWorktreeFile(path)
+    return text === null ? c.json({ error: 'not found' }, 404) : c.json({ path, text })
+  })
+
+  /**
+   * Submit the review: every draft becomes visible at once, the way a reviewer
+   * sends one round of feedback instead of a stream of half-thoughts.
+   */
+  app.post('/api/review/submit', (c) => {
+    const published = store.all().filter((x) => x.status === 'draft')
+    for (const d of published) store.update(d.id, { status: 'open' })
+    return c.json({ published: published.length })
+  })
+
   app.get('/api/export.md', (c) => c.text(toMarkdown(store.all())))
 
   app.use('/*', serveStatic({ root: opts.clientDir }))
@@ -62,7 +163,7 @@ export function createApp(opts: { clientDir: string; base: string | null }) {
   return app
 }
 
-export function startServer(opts: { port: number; host: string; clientDir: string; base: string | null }) {
+export function startServer(opts: { port: number; host: string; clientDir: string; base: string | null; config?: string }) {
   const app = createApp(opts)
   return new Promise<number>((resolve) => {
     serve({ fetch: app.fetch, port: opts.port, hostname: opts.host }, (info) => resolve(info.port))
