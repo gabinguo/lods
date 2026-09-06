@@ -80,12 +80,20 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
 - `collapseOver` — files with more changed lines than this start collapsed
   behind a "Show anyway" control (default 500, `0` disables).
 - `typescript` — where the tsconfig(s) live. Default: every `tsconfig*.json` in the repo root.
-- `python` — sugar for a `pyright-langserver` entry bound to that venv (or `"interpreter": "/path/python"`).
-  Needs `pyright` on PATH (`npm i -g pyright` or `pip install pyright`).
+- `python` — usually unnecessary. If the repository contains Python and
+  `pyright-langserver` is on PATH, it is wired up automatically against the
+  first environment it finds: the one activated in your shell (`VIRTUAL_ENV` or
+  `CONDA_PREFIX`), then `.venv`, `venv`, `env`, `myenv` in the project. Set
+  `venv` or `interpreter` only to override that.
 - `languages` — any LSP server on stdio: `command`, `extensions`, optional `root`, `settings`, `env`.
   Same four operations (definition / references / hover / diagnostics) work for all of them.
 
-Files with no configured language still diff and comment fine; symbol requests return 501 with a hint.
+The sidebar shows which interpreter each language server resolved to, so when
+navigation misbehaves you can see what it is actually bound to.
+
+Files with no configured language still diff and comment fine; symbol requests
+return 501 explaining what is missing — for Python that is usually just
+`npm i -g pyright`.
 
 ## Reviewing a branch
 

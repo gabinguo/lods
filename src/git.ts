@@ -86,6 +86,16 @@ export function rangeDiff(base: string | null, exclude?: string[]): string {
   return untracked ? `${patch}\n${untracked}` : patch
 }
 
+/** True when the repository tracks any file with one of these extensions. */
+export function repoHasExtension(exts: string[]): boolean {
+  const patterns = exts.map((e) => `*${e}`)
+  try {
+    return git(['ls-files', '-z', '--', ...patterns]).length > 0
+  } catch {
+    return false
+  }
+}
+
 /** Every ref a review base could name, for the sidebar's base picker. */
 export function listRefs(): string[] {
   const out = git(['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads', 'refs/remotes'])

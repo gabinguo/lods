@@ -40,6 +40,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .delta .del { color: var(--del); }
 .filter-row { display: flex; gap: 4px; align-items: center; padding: 0 8px 4px; }
 .excluded { padding: 8px 12px; font-size: 11px; }
+.env-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar li:hover { background: var(--line); }
 .sidebar li.active { background: var(--hl); }
 .sidebar li.viewed .name { color: var(--dim); text-decoration: line-through; }

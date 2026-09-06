@@ -32,6 +32,8 @@ export interface Meta {
   collapseOver: number
   /** exclude globs in effect, so the UI can say what is being hidden */
   excluded: string[]
+  /** language servers in use and the environment each is bound to */
+  environments: { name: string; extensions: string[]; detail: string }[]
 }
 
 export interface Reply {

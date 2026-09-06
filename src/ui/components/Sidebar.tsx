@@ -185,6 +185,15 @@ export function Sidebar(p: Props) {
         {meta.excluded.length > 0 && (
           <p className="excluded dim">Hidden by config: {meta.excluded.join(', ')}</p>
         )}
+        {meta.environments.length > 0 && (
+          <p className="excluded dim">
+            {meta.environments.map((e) => (
+              <span key={e.name} className="env-line" title={e.detail || 'no interpreter resolved'}>
+                {e.name} → <span className="mono">{e.detail ? e.detail.replace(/^.*\/([^/]+\/bin\/[^/]+)$/, '$1') : 'default'}</span>
+              </span>
+            ))}
+          </p>
+        )}
       </section>
       <footer className="dim">press <kbd>?</kbd> for keys</footer>
     </aside>

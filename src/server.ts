@@ -45,6 +45,11 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       languages: [...TS_EXT, ...lspExt],
       collapseOver: config.collapseOver ?? 500,
       excluded: config.exclude ?? [],
+      environments: Object.entries(config.languages ?? {}).map(([name, l]) => ({
+        name,
+        extensions: l.extensions,
+        detail: describeEnv(l),
+      })),
     })
   })
 
@@ -150,7 +155,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       if (!client) lsps.set(name, (client = new LspClient(name, cfg, root)))
       return client
     }
-    return `no language server for ${ext || path} — add one under "languages" in .review-lods.json`
+    return explainMissing(ext || path)
   }
   process.on('exit', () => lsps.forEach((c) => c.dispose()))
 
@@ -213,6 +218,27 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   })
 
   return app
+}
+
+  /**
+   * Say why a file has no language support, and name the fix. "Add one under
+   * languages" is unhelpful when the real answer is "install pyright".
+   */
+  function explainMissing(ext: string): string {
+    if (['.py', '.pyi'].includes(ext)) {
+      return (
+        'Python navigation needs pyright, which is not on PATH. ' +
+        'Install it with `npm i -g pyright` or `pip install pyright`, then restart review-lods. ' +
+        'It picks up the virtualenv you have activated, or one in the project.'
+      )
+    }
+    return `No language server for ${ext} files. Add one under "languages" in .review-lods.json.`
+  }
+
+/** A one-line summary of what a language server is bound to, for the sidebar. */
+function describeEnv(l: { settings?: unknown }): string {
+  const py = (l.settings as { python?: { pythonPath?: string } } | undefined)?.python?.pythonPath
+  return py ?? ''
 }
 
 /** Keep absolute host paths out of anything a client can read. */
