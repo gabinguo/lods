@@ -80,6 +80,8 @@ from VS Code's own Light Modern and Dark Modern themes, and the code area
 defaults to Light+ / Dark+ — pick any other syntax theme in settings (`,`).
 
 `⌘P` opens a file by name, `⌘⇧P` the command palette; every key below is in it.
+`⌘B` hides the panel when the diff wants the width — so does clicking the icon
+of the panel you are already in.
 
 ## Keys
 
@@ -97,6 +99,7 @@ defaults to Light+ / Dark+ — pick any other syntax theme in settings (`,`).
 | `m` | mark a review round |
 | `S` | submit review (publish all drafts) |
 | `,` | settings |
+| `⌘B` | show / hide the side bar |
 | `⌘P` | go to file |
 | `⌘⇧P` | command palette |
 | `?` | help |

@@ -42,6 +42,10 @@ interface Props {
   onSettings: () => void
   view: View
   onView: (v: View) => void
+  /** Whether the panel beside the rail is showing at all (⌘B, or clicking the
+   *  icon of the panel already open). */
+  sideOpen: boolean
+  onSideOpen: (open: boolean) => void
 }
 
 const NEXT: Record<ThemeChoice, ThemeChoice> = { light: 'dark', dark: 'system', system: 'light' }
@@ -82,17 +86,33 @@ const VIEWS: { id: View; label: string; hint: string; path: string }[] = [
   { id: 'comments', label: 'Comments', hint: 'Every comment on this repository', path: 'M2.6 3.2h10.8v7.2H7.4L4.4 13v-2.6H2.6z' },
 ]
 
-function ActivityBar({ view, onView, badge }: { view: View; onView: (v: View) => void; badge: number }) {
+function ActivityBar({
+  view,
+  onView,
+  badge,
+  open,
+  theme,
+  onTheme,
+  onSettings,
+}: {
+  view: View
+  onView: (v: View) => void
+  badge: number
+  open: boolean
+  theme: ThemeChoice
+  onTheme: (t: ThemeChoice) => void
+  onSettings: () => void
+}) {
   return (
     <nav className="activity-bar" aria-label="Side bar panels">
       {VIEWS.map((v) => (
         <button
           key={v.id}
-          className={view === v.id ? 'on' : ''}
+          className={open && view === v.id ? 'on' : ''}
           onClick={() => onView(v.id)}
-          title={`${v.label} — ${v.hint}`}
+          title={`${v.label} — ${v.hint}  ( ⌘B hides the panel )`}
           aria-label={v.label}
-          aria-pressed={view === v.id}
+          aria-expanded={open && view === v.id}
         >
           <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden="true">
             <path d={v.path} />
@@ -100,6 +120,20 @@ function ActivityBar({ view, onView, badge }: { view: View; onView: (v: View) =>
           {v.id === 'comments' && badge > 0 && <span className="act-badge">{badge > 99 ? '99+' : badge}</span>}
         </button>
       ))}
+      {/* Appearance and settings live at the foot of the rail, where the editor
+          keeps its own manage gear, rather than competing with the repo name. */}
+      <div className="act-foot">
+        <ThemeToggle theme={theme} onTheme={onTheme} />
+        <button onClick={onSettings} title="Settings  ( , )" aria-label="Settings">
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.3" />
+            <path
+              strokeLinejoin="round"
+              d="M12.9 9.8a1.1 1.1 0 0 0 .22 1.21l.04.04a1.33 1.33 0 1 1-1.89 1.89l-.04-.04a1.1 1.1 0 0 0-1.21-.22 1.1 1.1 0 0 0-.67 1v.11a1.33 1.33 0 1 1-2.67 0v-.06a1.1 1.1 0 0 0-.72-1 1.1 1.1 0 0 0-1.21.22l-.04.04a1.33 1.33 0 1 1-1.89-1.89l.04-.04a1.1 1.1 0 0 0 .22-1.21 1.1 1.1 0 0 0-1-.67h-.11a1.33 1.33 0 1 1 0-2.67h.06a1.1 1.1 0 0 0 1-.72 1.1 1.1 0 0 0-.22-1.21l-.04-.04a1.33 1.33 0 1 1 1.89-1.89l.04.04a1.1 1.1 0 0 0 1.21.22h.05a1.1 1.1 0 0 0 .67-1v-.11a1.33 1.33 0 0 1 2.67 0v.06a1.1 1.1 0 0 0 .67 1 1.1 1.1 0 0 0 1.21-.22l.04-.04a1.33 1.33 0 1 1 1.89 1.89l-.04.04a1.1 1.1 0 0 0-.22 1.21v.05a1.1 1.1 0 0 0 1 .67h.11a1.33 1.33 0 0 1 0 2.67h-.06a1.1 1.1 0 0 0-1 .67z"
+            />
+          </svg>
+        </button>
+      </div>
     </nav>
   )
 }
@@ -137,23 +171,24 @@ export function Sidebar(p: Props) {
 
   return (
     <>
-    <ActivityBar view={view} onView={p.onView} badge={p.allComments.length} />
+    <ActivityBar
+      view={view}
+      // Clicking the panel you are already in closes it, the way the editor's
+      // own rail behaves; clicking any other icon opens that one.
+      onView={(v) => (v === view && p.sideOpen ? p.onSideOpen(false) : (p.onView(v), p.onSideOpen(true)))}
+      badge={p.allComments.length}
+      open={p.sideOpen}
+      theme={p.theme}
+      onTheme={p.onTheme}
+      onSettings={p.onSettings}
+    />
+    {p.sideOpen && (
     <aside className="sidebar">
       <header>
         <div className="repo">
           <Logo />
           <strong title={meta.repoName}>{meta.repoName}</strong>
           <span className="dim branch" title={meta.branch}>{meta.branch}</span>
-          <ThemeToggle theme={p.theme} onTheme={p.onTheme} />
-          <button className="theme-toggle" onClick={p.onSettings} title="Settings  ( , )" aria-label="Settings">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <circle cx="8" cy="8" r="2.3" />
-              <path
-                strokeLinejoin="round"
-                d="M12.9 9.8a1.1 1.1 0 0 0 .22 1.21l.04.04a1.33 1.33 0 1 1-1.89 1.89l-.04-.04a1.1 1.1 0 0 0-1.21-.22 1.1 1.1 0 0 0-.67 1v.11a1.33 1.33 0 1 1-2.67 0v-.06a1.1 1.1 0 0 0-.72-1 1.1 1.1 0 0 0-1.21.22l-.04.04a1.33 1.33 0 1 1-1.89-1.89l.04-.04a1.1 1.1 0 0 0 .22-1.21 1.1 1.1 0 0 0-1-.67h-.11a1.33 1.33 0 1 1 0-2.67h.06a1.1 1.1 0 0 0 1-.72 1.1 1.1 0 0 0-.22-1.21l-.04-.04a1.33 1.33 0 1 1 1.89-1.89l.04.04a1.1 1.1 0 0 0 1.21.22h.05a1.1 1.1 0 0 0 .67-1v-.11a1.33 1.33 0 0 1 2.67 0v.06a1.1 1.1 0 0 0 .67 1 1.1 1.1 0 0 0 1.21-.22l.04-.04a1.33 1.33 0 1 1 1.89 1.89l-.04.04a1.1 1.1 0 0 0-.22 1.21v.05a1.1 1.1 0 0 0 1 .67h.11a1.33 1.33 0 0 1 0 2.67h-.06a1.1 1.1 0 0 0-1 .67z"
-              />
-            </svg>
-          </button>
         </div>
         <div className="row">
           {/* Both options on screen, the current one lit: a lone toggle labelled with
@@ -384,8 +419,9 @@ export function Sidebar(p: Props) {
         ))}
       </section>
       )}
-      <footer className="dim">press <kbd>?</kbd> for keys · <kbd>,</kbd> for settings</footer>
+      <footer className="dim"><kbd>⌘P</kbd> file · <kbd>⌘⇧P</kbd> commands · <kbd>?</kbd> keys</footer>
     </aside>
+    )}
     </>
   )
 }

@@ -20,6 +20,11 @@
   --line: light-dark(#e5e5e5, #2b2b2b);
   --line-strong: light-dark(#cecece, #3c3c3c);
   --accent: light-dark(#005fb8, #0078d4);
+  /* The strip is white text at 11px, so it takes a darker blue than the accent
+     used for a highlighted row: #0078d4 under white is only ~4:1. */
+  --status-bg: light-dark(#005fb8, #01579b);
+  /* VS Code tints the selected row with the accent rather than with grey. */
+  --list-active: color-mix(in srgb, var(--accent) 22%, var(--bg2));
   --accent-fg: #ffffff;
   --add: light-dark(#48985d, #2ea043);
   --del: light-dark(#ad2c2c, #f85149);
@@ -48,6 +53,11 @@
 :root[data-theme='light'] { color-scheme: light }
 :root[data-theme='dark'] { color-scheme: dark }
 input[type=checkbox] { accent-color: var(--accent); }
+/* One switch for the whole sheet: nothing here animates to convey meaning, so
+   a reviewer who asked for less motion loses nothing by turning it all off. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
 body { margin: 0; font: var(--t-md)/1.45 var(--sans); letter-spacing: -.006em; background: var(--bg); color: var(--fg);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
@@ -94,13 +104,18 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .activity-bar button.on { color: var(--fg); }
 .activity-bar button.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--fg); }
 .activity-bar button:focus-visible { outline-offset: -2px; }
+.act-foot { margin-top: auto; padding-bottom: var(--s1); display: flex; flex-direction: column; align-items: center; }
+/* The two buttons that moved down here were styled as side bar corner controls;
+   on the rail they are rail buttons like every other. */
+.act-foot .theme-toggle, .act-foot button { width: 48px; height: 48px; margin: 0; border-radius: 0; color: var(--dim); }
+.act-foot .theme-toggle:hover:not(:disabled), .act-foot button:hover:not(:disabled) { background: none; color: var(--fg); }
 .act-badge { position: absolute; right: 7px; bottom: 8px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: var(--r-full);
   background: var(--accent); color: var(--accent-fg); font-size: 9px; font-weight: 600; line-height: 15px; font-variant-numeric: tabular-nums; }
 .panel-empty { margin: 0; padding: var(--s2) var(--s3); font-size: var(--t-sm); }
 
 /* ---- Status bar ---- */
 .status-bar { flex: none; height: 22px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2);
-  background: var(--accent); color: var(--accent-fg); font-size: var(--t-xs); }
+  background: var(--status-bg); color: var(--accent-fg); font-size: var(--t-xs); }
 .status-bar .sb-gap { flex: 1; }
 .status-bar .dim, .status-bar .add, .status-bar .del { color: inherit; opacity: .85; }
 .status-bar button { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 var(--s1);
@@ -171,7 +186,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
    bends around the corners and reads as a half-drawn box. The fill carries the
    selection instead, with the text at full strength: still findable at a glance
    while scrolling, and it survives the rounding. */
-.sidebar li.active { background: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); font-weight: 550; }
+.sidebar li.active { background: var(--list-active); color: var(--fg); font-weight: 550; }
 .sidebar li.active .dim, .sidebar li.active .name { color: var(--fg); }
 .sidebar li.viewed .name { color: var(--dim); text-decoration: line-through; }
 .sidebar li .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }

@@ -174,7 +174,8 @@ export function Settings(p: Props) {
                   <p className="set-note">
                     One theme per appearance mode, the way an editor does it — so “{THEME_MODE_LABEL[p.theme]}” decides
                     which of the two you are looking at right now. The whole review re-colours as soon as you close this
-                    panel.
+                    panel. For a long session, the GitHub High Contrast pair is the one built to clear 4.5:1 on a tinted
+                    diff row.
                   </p>
                   <Row label="Light theme" hint="Used when the interface is light.">
                     <ThemePicker value={p.codeTheme.light} label="Syntax theme for light mode" onChange={(light) => p.onCodeTheme({ ...p.codeTheme, light })} />
@@ -184,8 +185,8 @@ export function Settings(p: Props) {
                   </Row>
                   {(p.codeTheme.light !== DEFAULT_CODE_THEME.light || p.codeTheme.dark !== DEFAULT_CODE_THEME.dark) && (
                     <p className="set-note reset-note">
-                      The default pair is GitHub’s accessibility build — the only one guaranteed to clear 4.5:1 on a
-                      tinted diff row.{' '}
+                      The default pair is VS Code’s own Light+ and Dark+, so the code reads the way it does in the
+                      editor.{' '}
                       <button className="linkish" onClick={() => p.onCodeTheme(DEFAULT_CODE_THEME)}>
                         restore it
                       </button>

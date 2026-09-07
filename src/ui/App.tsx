@@ -120,6 +120,7 @@ export function App() {
   const [diffStyle, setDiffStyle] = useStored<DiffStyle>('diffStyle', 'split')
   const [theme, setTheme] = useStored<ThemeChoice>('theme', 'system')
   const [sideView, setSideView] = useStored<View>('sidebarView', 'files')
+  const [sideOpen, setSideOpen] = useStored('sideOpen', true)
   // null means "whatever .lods.json says". These are the reviewer's own
   // override of a committed project value, so they live in this browser only.
   const [diagnosticsPref, setDiagnosticsPref] = useStored<boolean | null>('diagnostics', null)
@@ -401,6 +402,18 @@ export function App() {
     [loadMeta],
   )
 
+  // ⌘B hides the side bar for a wide diff in a narrow window. useKeys ignores
+  // modified keys by design, so this one registers itself.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return
+      e.preventDefault()
+      setSideOpen((v) => !v)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setSideOpen])
+
   // Comment where the reviewer actually is, without hunting for a hover target.
   const commentHere = useCallback(() => {
     const at = cursor.current
@@ -419,13 +432,14 @@ export function App() {
       { id: 'round', label: 'Mark a review round', hint: 'm', run: markReviewed },
       { id: 'submit', label: 'Submit review (publish drafts)', hint: 'S', run: submitReview },
       { id: 'export', label: 'Copy every comment as markdown', hint: 'e', run: exportMd },
-      { id: 'explorer', label: 'Show the Explorer', run: () => setSideView('files') },
-      { id: 'rounds', label: 'Show rounds and commits', run: () => setSideView('review') },
-      { id: 'allcomments', label: 'Show every comment', run: () => setSideView('comments') },
+      { id: 'side', label: 'Show or hide the side bar', hint: '⌘B', run: () => setSideOpen((v) => !v) },
+      { id: 'explorer', label: 'Show the Explorer', run: () => (setSideView('files'), setSideOpen(true)) },
+      { id: 'rounds', label: 'Show rounds and commits', run: () => (setSideView('review'), setSideOpen(true)) },
+      { id: 'allcomments', label: 'Show every comment', run: () => (setSideView('comments'), setSideOpen(true)) },
       { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
       { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
     ],
-    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, exportMd, setSideView],
+    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, exportMd, setSideView, setSideOpen],
   )
 
   useKeys(
@@ -449,6 +463,7 @@ export function App() {
         // panel back before there is an input to focus.
         '/': () => {
           setSideView('files')
+          setSideOpen(true)
           requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.file-filter')?.focus())
         },
         ',': () => setSettings((v) => !v),
@@ -502,6 +517,8 @@ export function App() {
         onSettings={() => setSettings(true)}
         view={sideView}
         onView={setSideView}
+        sideOpen={sideOpen}
+        onSideOpen={setSideOpen}
         commit={commit}
         onCommit={(c) => {
           setCommit(c)
@@ -696,6 +713,7 @@ export function App() {
             <tr><td>right-click</td><td>definition, references, copy location</td></tr>
             <tr><td>hover</td><td>type info</td></tr>
             <tr><td><kbd>⌫</kbd> / <kbd>Esc</kbd></td><td>back / close Reference panel</td></tr>
+            <tr><td><kbd>⌘B</kbd></td><td>show / hide the side bar</td></tr>
             <tr><td><kbd>⌘P</kbd></td><td>go to file</td></tr>
             <tr><td><kbd>⌘⇧P</kbd></td><td>command palette</td></tr>
             <tr><td><kbd>?</kbd></td><td>this help</td></tr>
