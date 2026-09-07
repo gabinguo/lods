@@ -3,11 +3,14 @@ import { File } from '@pierre/diffs/react'
 import { lang } from '../api'
 import { tokenAtPoint } from './tokenAtPoint'
 import type { RefTarget } from '../useSymbols'
-import { THEME } from './theme'
+import { DIFF_CSS, THEME, type CodeTheme, type ThemeChoice } from './theme'
 
 interface Props {
   target: RefTarget
   depth: number
+  /** light / dark / follow the OS, chosen in the sidebar */
+  themeType: ThemeChoice
+  codeTheme: CodeTheme
   onBack: () => void
   onClose: () => void
   onSelect: (i: number) => void
@@ -19,12 +22,12 @@ interface Props {
 
 /**
  * Read-only view of code that is NOT part of the change under review.
- * Deliberately styled differently (purple stripe, "REFERENCE" label) so it can
+ * Deliberately styled differently (teal stripe, "REFERENCE" label) so it can
  * never be mistaken for the MR diff.
  */
 const MIN_WIDTH = 320
 
-export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClick, onTokenEnter, onTokenLeave, onTokenMenu }: Props) {
+export function RefPanel({ target, depth, themeType, codeTheme, onBack, onClose, onSelect, onTokenClick, onTokenEnter, onTokenLeave, onTokenMenu }: Props) {
   const hovered = useRef<{ line: number; col: number; symbol: string } | null>(null)
   const fileBox = useRef<HTMLDivElement>(null)
   const loc = target.locations[target.index]
@@ -120,6 +123,12 @@ export function RefPanel({ target, depth, onBack, onClose, onSelect, onTokenClic
             selectedLines={{ start: loc.line, end: loc.line }}
             options={{
               ...THEME,
+              theme: codeTheme,
+              // Without these the panel keeps the library defaults: it follows
+              // the OS instead of the chosen theme, and misses the palette the
+              // diff cards use.
+              themeType,
+              unsafeCSS: DIFF_CSS,
               disableFileHeader: true,
               onTokenClick: (p, e) => {
                 const at = tokenAtPoint(fileBox.current, e.clientX, e.clientY)

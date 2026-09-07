@@ -85,3 +85,28 @@ function flash(el: HTMLElement) {
     { duration: 900 },
   )
 }
+
+/**
+ * Bring one comment thread on screen. A card that has not been painted yet has
+ * no thread to scroll to, so bring the file into view and retry once it renders.
+ */
+export function revealComment(path: string, id: string, onMiss?: () => void, depth = 0) {
+  const el = document.getElementById(`comment-${id}`)
+  // A thread in a card the virtualizer has not painted is in the DOM but has
+  // no box, and scrolling to it goes nowhere. Zero height means "not ready".
+  if (el && el.getBoundingClientRect().height > 0) {
+    // Glide when the thread is close enough for the motion to say where you
+    // went; teleport across a long review, where a slow scroll is just waiting.
+    const near = Math.abs(el.getBoundingClientRect().top) < window.innerHeight * 2
+    el.scrollIntoView({ block: 'center', behavior: near ? 'smooth' : 'auto' })
+    flash(el)
+    return
+  }
+  const card = document.getElementById(`file-${path}`)
+  // Out of retries with nothing to show: the comment sits on a line this diff
+  // does not contain — written against an older version of the file. Say so,
+  // instead of leaving the reviewer pressing a key that appears to do nothing.
+  if (!card || depth > 5) return onMiss?.()
+  card.scrollIntoView({ block: 'start' })
+  requestAnimationFrame(() => requestAnimationFrame(() => revealComment(path, id, onMiss, depth + 1)))
+}

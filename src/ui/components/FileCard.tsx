@@ -7,7 +7,8 @@ import type { Cursor } from '../hunkNav'
 import { lang, type Diagnostic } from '../api'
 import { Thread } from './Thread'
 import { CommentBox } from './CommentBox'
-import { THEME } from './theme'
+import { CommentMenu } from './CommentMenu'
+import { DIFF_CSS, THEME, type CodeTheme, type ThemeChoice } from './theme'
 import { tokenAtPoint } from './tokenAtPoint'
 
 type Pending = { side: AnnotationSide; lineNumber: number; startLine?: number }
@@ -27,6 +28,12 @@ interface Props extends SymbolHandlers {
   /** whether to show type errors at all */
   diagnostics: boolean
   diffStyle: DiffStyle
+  /** light / dark / follow the OS, chosen in the sidebar */
+  themeType: ThemeChoice
+  /** syntax colours for each appearance mode, chosen in Settings */
+  codeTheme: CodeTheme
+  /** a fold-everything request; the nonce re-fires it when the state repeats */
+  foldAll: { folded: boolean; nonce: number } | null
   viewed: boolean
   collapsed: boolean
   changedLines: number
@@ -35,6 +42,12 @@ interface Props extends SymbolHandlers {
   comments: Comment[]
   /** a keyboard request to comment at this cursor; the nonce re-triggers a repeat */
   commentAt: { at: Cursor; nonce: number } | null
+  /** a request to open this file, sent when a jump lands in a folded one */
+  reveal: { nonce: number } | null
+  /** the comment the review is parked on, wherever it lives */
+  currentComment: string | null
+  /** ask the review to go to one comment: it unfolds, scrolls and marks it */
+  onGoComment: (id: string) => void
   onAdd: (c: { filePath: string; side: AnnotationSide; lineNumber: number; startLine?: number; lineContent: string; body: string }) => void
   onUpdate: (id: string, fields: { body?: string; status?: Comment['status'] }) => void
   onReply: (id: string, body: string) => void
@@ -107,6 +120,10 @@ export const FileCard = memo(function FileCard(props: Props) {
   // separate: a viewed file can be opened again and stays viewed.
   const [folded, setFolded] = useState(viewed)
   useEffect(() => setFolded(viewed), [viewed])
+  // Fold/unfold every file at once. Keyed on the nonce, not the boolean, so
+  // "collapse all" still reaches a file the reviewer opened by hand since.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (props.foldAll) setFolded(props.foldAll.folded) }, [props.foldAll?.nonce])
   // The renderer reports tokens on hover but not on right-click, so remember the
   // last one: the context menu opens where the pointer already is.
   const host = useRef<HTMLDivElement>(null)
@@ -123,6 +140,29 @@ export const FileCard = memo(function FileCard(props: Props) {
     if (!showDiags || !languages.includes(ext) || file.type === 'deleted' || collapsed) return setDiags([])
     lang.diagnostics(file.name).then(setDiags).catch(() => setDiags([]))
   }, [file.name, file.type, languages, collapsed, showDiags])
+
+  // Comments of this file in reading order. Walking them is the review's job,
+  // not the card's: one owner of "where am I" means the header, the keyboard
+  // and the picker can never disagree.
+  const threads = [...comments].sort((a, b) => a.lineNumber - b.lineNumber)
+  const at = threads.findIndex((c) => c.id === props.currentComment)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const stepComment = (d: 1 | -1) => {
+    if (!threads.length) return
+    const i = at < 0 ? (d === 1 ? 0 : threads.length - 1) : (at + d + threads.length) % threads.length
+    props.onGoComment(threads[i].id)
+  }
+
+  // Jumping to a comment in a folded file has to open the file, or the jump
+  // lands on a one-line summary and the reviewer has to click to read anything.
+  // A jump also closes the picker: leaving it open over content that has just
+  // scrolled away makes it point at the wrong thing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!props.reveal) return
+    setFolded(false)
+    setMenu(null)
+  }, [props.reveal?.nonce])
 
   // Open a comment box where the keyboard cursor is, so commenting needs no mouse.
   useEffect(() => {
@@ -177,13 +217,53 @@ export const FileCard = memo(function FileCard(props: Props) {
           {wholeFile ? 'Changes only' : 'Whole file'}
         </button>
       )}
+      {threads.length === 1 ? (
+        // One comment needs no walking: the pill is the jump.
+        <span className="row comment-nav" onClick={(e) => e.stopPropagation()}>
+          <button className="count" onClick={() => props.onGoComment(threads[0].id)} title="Jump to this file’s comment">1 comment</button>
+        </span>
+      ) : threads.length > 1 ? (
+        <span className="row comment-nav" onClick={(e) => e.stopPropagation()}>
+          <button onClick={() => stepComment(-1)} title="Previous comment in this file  ([)" aria-label="Previous comment in this file">‹</button>
+          <button
+            className="count"
+            aria-haspopup="menu"
+            aria-expanded={!!menu}
+            title="Pick a comment in this file"
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+              setMenu((m) => (m ? null : { x: r.left + r.width / 2, y: r.bottom + 4 }))
+            }}
+          >
+            {at < 0 ? `${threads.length} comments` : `${at + 1} of ${threads.length}`}
+          </button>
+          <button onClick={() => stepComment(1)} title="Next comment in this file  (])" aria-label="Next comment in this file">›</button>
+          {menu && (
+            <CommentMenu
+              at={menu}
+              threads={threads}
+              current={props.currentComment}
+              onClose={() => setMenu(null)}
+              onPick={(i) => {
+                setMenu(null)
+                props.onGoComment(threads[i].id)
+              }}
+            />
+          )}
+        </span>
+      ) : null}
       {inDiff.length > 0 && (
         <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={inDiff.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
           {errors ? `${errors} type error${errors > 1 ? 's' : ''}` : `${inDiff.length} warning${inDiff.length > 1 ? 's' : ''}`}
         </span>
       )}
       <label className="viewed" onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" checked={viewed} onChange={props.onToggleViewed} /> viewed
+        <input
+          type="checkbox"
+          checked={viewed}
+          onChange={props.onToggleViewed}
+          aria-label={`Mark ${file.name} viewed  (v)`}
+        /> viewed
       </label>
     </span>
   )
@@ -193,11 +273,19 @@ export const FileCard = memo(function FileCard(props: Props) {
     const open = () => (folded ? setFolded(false) : props.onExpand())
     return (
       <div className={`file ${collapsed ? 'is-collapsed' : 'is-folded'}`} id={`file-${file.name}`}>
-        <div className="file-collapsed" onClick={open} title="Click to expand">
+        <div
+          className="file-collapsed"
+          onClick={open}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open())}
+          tabIndex={0}
+          role="button"
+          aria-expanded={false}
+          title="Click to expand"
+        >
           <span className="mono">{file.name}</span>
           {collapsed && !folded ? (
             <span className="row">
-              <span className="dim">{changedLines.toLocaleString()} changed lines — collapsed to keep the review fast</span>
+              <span className="dim">{changedLines.toLocaleString()} changed lines, collapsed to keep the review fast</span>
               <button onClick={(e) => { e.stopPropagation(); props.onExpand() }}>Show anyway</button>
               {header}
             </span>
@@ -232,6 +320,7 @@ export const FileCard = memo(function FileCard(props: Props) {
           fileDiff={file}
           options={{
             ...THEME,
+            theme: props.codeTheme,
             diffStyle,
             stickyHeader: true,
             expansionLineCount: 20,
@@ -247,7 +336,9 @@ export const FileCard = memo(function FileCard(props: Props) {
             // it lands on top of the line numbers and is a poor drag target.
             // Move it to the empty left side of the gutter and give it the full
             // row height, so it can be hit and dragged without hiding anything.
+            themeType: props.themeType,
             unsafeCSS: `
+              ${DIFF_CSS}
               [data-gutter-utility-slot] { justify-content: flex-start; left: 2px; right: auto; width: 1lh; }
               [data-utility-button] { margin-right: 0; width: 1lh; height: 1lh; }
               [data-diffs-header] { cursor: pointer; }

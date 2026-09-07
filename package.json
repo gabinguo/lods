@@ -1,14 +1,17 @@
 {
-  "name": "review-lods",
+  "name": "lods",
   "version": "0.0.1",
-  "description": "Local, keyboard-first code review for git — the old-days review experience, for humans.",
+  "description": "Local, keyboard-first code review for git — Gerrit's review model on your machine, with go-to-definition while you review.",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "review-lods": "./dist/cli.js"
+    "lods": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE",
+    "skills"
   ],
   "scripts": {
     "dev": "concurrently -k \"tsx watch src/cli.ts --no-open -p 4747\" \"vite\"",
@@ -35,5 +38,26 @@
     "react-dom": "^19.1.0",
     "tsx": "^4.19.4",
     "vite": "^8.2.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabinguo/lods.git"
+  },
+  "homepage": "https://github.com/gabinguo/lods#readme",
+  "bugs": {
+    "url": "https://github.com/gabinguo/lods/issues"
+  },
+  "author": "Kunpeng GUO",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "code-review",
+    "git",
+    "diff",
+    "review",
+    "cli",
+    "lsp",
+    "local"
+  ]
 }

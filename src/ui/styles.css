@@ -1,68 +1,200 @@
+/* ---------------------------------------------------------------------------
+   VS Code's workbench language: the editor's own greys and its one blue
+   accent, near-square corners, 13px system UI type, and hierarchy built from
+   colour rather than from size. Density stays high; this is a diff tool.
+   --------------------------------------------------------------------------- */
+/* One declaration per token: light-dark() picks by the root's color-scheme, so
+   the dark palette lives beside its light twin instead of being repeated in a
+   media query and again under [data-theme]. The toggle now only has to switch
+   color-scheme, and the two can no longer drift apart. */
 :root {
-  --bg: #fff; --bg2: #f6f8fa; --fg: #1f2328; --dim: #656d76; --line: #d0d7de;
-  --accent: #0969da; --add: #1a7f37; --del: #cf222e; --mod: #9a6700; --hl: #ddf4ff;
   color-scheme: light dark;
+  /* VS Code's own workbench colours. Light values are the "Light Modern"
+     defaults, dark the "Dark Modern" ones, so a reviewer who lives in the
+     editor all day sees the same greys here. */
+  --bg: light-dark(#ffffff, #1f1f1f);
+  --bg2: light-dark(#f8f8f8, #181818);
+  --fg: light-dark(#3b3b3b, #cccccc);
+  --dim: light-dark(#616161, #9d9d9d);
+  --faint: light-dark(#767676, #868686);
+  --line: light-dark(#e5e5e5, #2b2b2b);
+  --line-strong: light-dark(#cecece, #3c3c3c);
+  --accent: light-dark(#005fb8, #0078d4);
+  --accent-fg: #ffffff;
+  --add: light-dark(#48985d, #2ea043);
+  --del: light-dark(#ad2c2c, #f85149);
+  --mod: light-dark(#9a6700, #cca700);
+  --shadow: light-dark(0 1px 2px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.5));
+  --shadow-lg: light-dark(0 8px 24px rgba(0,0,0,.12), 0 12px 32px rgba(0,0,0,.6));
+  --hl: color-mix(in srgb, var(--accent) 10%, transparent);
+  /* Word-level change inside a line. Unlike the row tint this is a finished
+     colour, not a mix target, so it is built here. */
+  --diff-add-emph: color-mix(in srgb, var(--add) 26%, var(--bg));
+  --diff-del-emph: color-mix(in srgb, var(--del) 26%, var(--bg));
+
+  /* Nearly square. VS Code rounds almost nothing; a 10px card next to its
+     2px controls reads as two different applications. */
+  --r-sm: 2px; --r: 3px; --r-lg: 4px; --r-full: 999px;
+  /* 4px space scale. Every padding and gap below is one of these. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+  /* Four type sizes, hung off VS Code's 13px workbench body size. */
+  --t-xs: 11px; --t-sm: 12px; --t-md: 13px; --t-lg: 15px;
+  /* The workbench font stack itself, per platform, rather than a webfont. */
+  --sans: system-ui, -apple-system, 'Segoe UI', 'Ubuntu', 'Droid Sans', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Droid Sans Mono', monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0d1117; --bg2: #161b22; --fg: #e6edf3; --dim: #8b949e; --line: #30363d; --accent: #58a6ff; --add: #3fb950; --del: #f85149; --mod: #d29922; --hl: #1f2a3a; }
-}
-* { box-sizing: border-box; }
-body { margin: 0; font: 13px/1.4 -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--fg); }
-.mono, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* An explicit choice is just a narrower color-scheme; 'system' removes the
+   attribute and the pair above answers again. */
+:root[data-theme='light'] { color-scheme: light }
+:root[data-theme='dark'] { color-scheme: dark }
+input[type=checkbox] { accent-color: var(--accent); }
+body { margin: 0; font: var(--t-md)/1.45 var(--sans); letter-spacing: -.006em; background: var(--bg); color: var(--fg);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+/* Thin scrollbars: the diff is the content, the bars are not. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 45%, transparent) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--dim) 40%, transparent); border-radius: var(--r); border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--dim) 70%, transparent); background-clip: content-box; }
+::-webkit-scrollbar-corner, ::-webkit-scrollbar-track { background: transparent; }
+.mono, kbd { font-family: var(--mono); }
+/* Every number in the chrome is one that changes while you read: line numbers,
+   +/- counts, viewed tallies, sha prefixes. Proportional digits make them
+   shuffle sideways on each poll. Lock the advance width. */
+.mono, kbd, .delta, .tallies, .badge, .diag-count, .sidebar h3, .ref-loc { font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); }
-button { font: inherit; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg2); color: var(--fg); cursor: pointer; }
-button:hover { border-color: var(--dim); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button { font: inherit; padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg2); color: var(--fg); cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, box-shadow .12s ease, transform .06s ease; }
+button:hover:not(:disabled) { border-color: var(--line-strong); background: color-mix(in srgb, var(--fg) 5%, var(--bg2)); }
+button:active:not(:disabled) { transform: translateY(1px); }
+:where(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: var(--accent); border-color: transparent; color: var(--accent-fg); }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, #fff 10%, var(--accent)); border-color: transparent; }
 button.danger { color: var(--del); }
 button:disabled { opacity: .5; cursor: default; }
-kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: var(--r-sm); padding: 0 4px; font-size: var(--t-xs); }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .center { height: 100vh; display: grid; place-items: center; color: var(--dim); }
 .error { color: var(--del); white-space: pre-wrap; }
 
-.app { display: flex; height: 100vh; }
+/* The workbench: activity bar, side bar and editor across the middle, the
+   status strip pinned under all three. */
+.shell { display: flex; flex-direction: column; height: 100vh; }
+.app { display: flex; flex: 1; min-height: 0; }
+
+/* ---- Activity bar: one 48px rail, one panel showing at a time ---- */
+.activity-bar { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 4px;
+  background: var(--bg2); border-right: 1px solid var(--line); }
+.activity-bar button { position: relative; width: 48px; height: 48px; display: grid; place-items: center;
+  border: 0; border-radius: 0; background: none; color: var(--dim); padding: 0; }
+.activity-bar button:hover:not(:disabled) { background: none; border-color: transparent; color: var(--fg); }
+.activity-bar button:active:not(:disabled) { transform: none; }
+/* VS Code marks the open panel with a 2px spine on the rail's inner edge and
+   full-strength icon, not with a fill. */
+.activity-bar button.on { color: var(--fg); }
+.activity-bar button.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--fg); }
+.activity-bar button:focus-visible { outline-offset: -2px; }
+.act-badge { position: absolute; right: 7px; bottom: 8px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: var(--r-full);
+  background: var(--accent); color: var(--accent-fg); font-size: 9px; font-weight: 600; line-height: 15px; font-variant-numeric: tabular-nums; }
+.panel-empty { margin: 0; padding: var(--s2) var(--s3); font-size: var(--t-sm); }
+
+/* ---- Status bar ---- */
+.status-bar { flex: none; height: 22px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2);
+  background: var(--accent); color: var(--accent-fg); font-size: var(--t-xs); }
+.status-bar .sb-gap { flex: 1; }
+.status-bar .dim, .status-bar .add, .status-bar .del { color: inherit; opacity: .85; }
+.status-bar button { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 var(--s1);
+  border: 0; border-radius: 0; background: none; color: inherit; font-size: var(--t-xs); }
+.status-bar button:hover:not(:disabled) { background: rgba(255,255,255,.18); border-color: transparent; }
+.status-bar button:active:not(:disabled) { transform: none; }
+.status-bar button:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: -1px; }
+.status-bar .sb-draft { font-weight: 600; }
 .sidebar { width: 300px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
-.sidebar header { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-.tallies { display: flex; gap: 6px; font-size: 12px; color: var(--dim); }
+.sidebar header { padding: 12px; position: relative; z-index: 2; box-shadow: var(--shadow); padding-block: 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.repo { display: flex; gap: var(--s2); align-items: baseline; min-width: 0; }
+/* Repo and branch are an identity line, not a paragraph: one line, ellipsised.
+   Wrapping pushed the branch under the name and doubled the header height. */
+.repo strong { letter-spacing: -.012em; font-size: var(--t-lg); flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo .branch { flex: 1 1 0; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--t-sm); }
+.repo .logo { flex: none; align-self: center; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--bg); }
+.segmented button { border: 0; border-radius: 0; background: none; color: var(--dim); padding: 2px 10px; }
+.segmented button + button { border-left: 1px solid var(--line); }
+.segmented button:hover:not(.on) { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+.segmented button.on { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); color: var(--fg); font-weight: 550; box-shadow: var(--shadow); }
+.segmented button:focus-visible { outline-offset: -2px; }
+/* Corner control: no border or fill at rest so it sits behind the repo name in
+   the reading order, and takes weight only under the pointer. */
+.theme-toggle { flex: none; margin-left: auto; align-self: center; display: grid; place-items: center;
+  width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--dim); border-radius: var(--r); }
+.theme-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); border-color: transparent; color: var(--fg); }
+.theme-toggle:active:not(:disabled) { transform: none; }
+.tallies { display: flex; gap: 6px; font-size: var(--t-sm); color: var(--dim); }
 .sidebar section { overflow: auto; }
 .sidebar section.files { flex: 1; }
-.sidebar h3 { margin: 0; padding: 8px 12px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.sidebar h3 .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.sidebar h3.files-head { display: flex; align-items: center; gap: var(--s2); }
+.sidebar h3.files-head button { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.sidebar h3 { margin: 0; padding: var(--s2) var(--s3) var(--s1); position: sticky; top: 0; z-index: 1;
+  background: color-mix(in srgb, var(--bg2) 88%, transparent); backdrop-filter: blur(6px); font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .06em; font-weight: 550; color: var(--faint); }
 .sidebar ul { list-style: none; margin: 0; padding: 0 4px; }
-.sidebar li { display: flex; gap: 6px; align-items: center; padding: 3px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.sidebar li { display: flex; gap: var(--s2); align-items: center; padding: var(--s1) var(--s2); border-radius: var(--r); cursor: pointer; white-space: nowrap; overflow: hidden;
+  transition: background .12s ease, color .12s ease; }
 .sidebar li.warn { color: var(--del); white-space: normal; cursor: default; }
-.sidebar li.picker { padding: 4px 8px; }
-.sidebar li.picker select { width: 100%; font: inherit; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+.sidebar li.picker { padding: var(--s1) var(--s2); }
+.sidebar li.picker select { width: 100%; font: inherit; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
 .dirgroup { margin-bottom: 4px; }
-.dirname { padding: 6px 12px 2px; font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
-.dirgroup li { padding-left: 18px; }
-.delta { margin-left: auto; font-size: 11px; display: flex; gap: 4px; }
+.dirname { padding: 6px 12px 2px; font-size: var(--t-xs); color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.dirgroup li { padding-left: var(--s5); }
+.delta { margin-left: auto; font-size: var(--t-xs); display: flex; gap: 4px; }
 .delta .add { color: var(--add); }
 .delta .del { color: var(--del); }
 .filter-row { display: flex; gap: 4px; align-items: center; padding: 0 8px 4px; }
-.excluded { padding: 8px 12px; font-size: 11px; }
+.excluded { padding: 8px 12px; font-size: var(--t-xs); }
 .env-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar li:hover { background: var(--line); }
-.sidebar li.active { background: var(--hl); }
+.sidebar li:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+/* An inset spine follows the border-radius, so a 2px bar on a 6px-rounded row
+   bends around the corners and reads as a half-drawn box. The fill carries the
+   selection instead, with the text at full strength: still findable at a glance
+   while scrolling, and it survives the rounding. */
+.sidebar li.active { background: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); font-weight: 550; }
+.sidebar li.active .dim, .sidebar li.active .name { color: var(--fg); }
 .sidebar li.viewed .name { color: var(--dim); text-decoration: line-through; }
 .sidebar li .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .sidebar footer { padding: 8px 12px; border-top: 1px solid var(--line); }
-.type { font-weight: 700; font-size: 11px; width: 12px; }
+.type { font-weight: 700; font-size: var(--t-xs); width: 12px; }
 .type-new { color: var(--add); } .type-deleted { color: var(--del); } .type-change, .type-rename { color: var(--mod); }
-.badge { background: var(--accent); color: #fff; border-radius: 10px; padding: 0 6px; font-size: 11px; }
+/* One pill, not three controls: the count reads as a badge and the chevrons
+   sit inside it, so a file header with comments stays one glance wide. */
+.comment-nav { gap: 0; flex-wrap: nowrap; align-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: var(--r-full); }
+.comment-nav .count { padding: 0 8px; color: var(--accent); font-size: var(--t-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.comment-nav button { border: 0; background: none; color: var(--accent); padding: 0 6px; line-height: 1.6; border-radius: var(--r-full); }
+.comment-nav button:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--accent) 24%, transparent); }
+button.badge { border: 0; cursor: pointer; font-family: inherit; line-height: 1.6; }
+button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.badge { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-radius: var(--r-full); padding: 0 6px; font-size: var(--t-xs); font-weight: 600; }
 
 .main { flex: 1; min-width: 0; }
-.scroll { height: 100vh; overflow: auto; }
+.scroll { height: 100%; overflow: auto; }
 .content { padding: 12px; }
 /* clip, not hidden: overflow:hidden would make each card its own scroll
    container and the renderer's sticky header would stick to nothing. */
-.file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: clip; }
+/* No :hover styling on the card itself. The whole card is a scroll-sized target,
+   so with a still cursor every card that slides past picks up and drops :hover,
+   and any transition on it reads as the panel flickering. */
+.file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: clip;
+  box-shadow: var(--shadow); }
+/* Instant, not faded: the same still-cursor-moving-content problem as .file above. */
 .file-collapsed { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bg2); flex-wrap: wrap; }
+.file-collapsed:hover { background: color-mix(in srgb, var(--fg) 5%, var(--bg2)); }
 .viewed { display: flex; gap: 4px; align-items: center; cursor: pointer; user-select: none; }
 /* The renderer sizes and places this button, but its default position still
    sits on top of the last digit of the line number. Nudge it clear of the
    numbers and into the margin before the code. */
 .gutter-add {
-  background: var(--accent); color: #fff; border: 0; border-radius: 3px; padding: 0;
+  background: var(--accent); color: #fff; border: 0; border-radius: var(--r-sm); padding: 0;
   cursor: pointer; font-weight: 600; line-height: 1; opacity: .92;
   box-shadow: 0 0 0 2px var(--bg);
   touch-action: none;
@@ -70,99 +202,206 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .gutter-add:hover { filter: brightness(1.12); }
 .gutter-add:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
-.comment-box, .thread { margin: 6px 12px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: -apple-system, system-ui, sans-serif; }
-.comment-box-heading { font-size: 11px; margin-bottom: 4px; }
-.comment-box textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; }
+.comment-box, .thread { margin: 6px 12px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); font-family: var(--sans); }
+.comment-box-heading { font-size: var(--t-xs); margin-bottom: 4px; }
+.comment-box textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); resize: vertical; }
 .comment-box .row { justify-content: flex-end; margin-top: 6px; }
 .thread.resolved { opacity: .7; }
 .thread .msg + .msg { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 .thread .reply { margin-left: 16px; }
 .thread .meta { margin-bottom: 2px; }
 .thread .body { white-space: pre-wrap; }
-.thread .tag { margin-left: 6px; color: var(--add); font-size: 11px; }
+.thread .tag { margin-left: 6px; color: var(--add); font-size: var(--t-xs); }
 .thread .actions { margin-top: 6px; }
-.thread .actions button { padding: 0 6px; font-size: 12px; }
+.thread .actions button { padding: 0 6px; font-size: var(--t-sm); }
 
-.help { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.4); display: grid; place-items: center; }
-.help table { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; border-collapse: collapse; }
+/* ---- Modal overlays: one <dialog> shell, two panels ---- */
+.overlay { border: 0; padding: 0; background: none; color: var(--fg); max-width: none; max-height: none; }
+.overlay::backdrop { background: rgba(0,0,0,.45); backdrop-filter: blur(3px); }
+.overlay:not([open]) { display: none; }
+
+.help { position: fixed; inset: 0; display: grid; place-items: center; }
+.help table { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 16px; border-collapse: collapse; box-shadow: var(--shadow-lg); }
 .help td { padding: 3px 10px; }
 .help td:first-child { text-align: right; white-space: nowrap; color: var(--dim); }
 
+/* ---- Settings: one panel, a section list on the left ---- */
+.settings { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--s4); }
+.set-panel { display: grid; grid-template-columns: 190px 1fr;
+  width: min(920px, 92vw); height: min(640px, 88vh);
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg); overflow: hidden; }
+
+.set-nav { display: flex; flex-direction: column; gap: 2px; padding: var(--s3);
+  background: var(--bg2); border-right: 1px solid var(--line); overflow: auto; }
+.set-nav button { text-align: left; padding: var(--s2) var(--s3); border-radius: var(--r);
+  font-size: var(--t-md); font-weight: 500; color: var(--dim); }
+.set-nav button:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+.set-nav button.on { background: var(--hl); color: var(--fg); font-weight: 600; }
+.set-nav-foot { margin-top: auto; padding-top: var(--s3); border-top: 1px solid var(--line); }
+.set-nav-foot button { width: 100%; font-size: var(--t-sm); }
+
+.set-pane { position: relative; min-width: 0; }
+.set-scroll { height: 100%; overflow: auto; padding: var(--s5) var(--s5) var(--s5); }
+.set-close { position: absolute; top: var(--s3); right: var(--s3); z-index: 1;
+  width: 26px; height: 26px; border-radius: var(--r); color: var(--dim); }
+.set-close:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+
+.settings section + section { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.settings section h3 { margin: 0 0 var(--s3); font-size: var(--t-xs); font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.set-note { margin: -6px 0 var(--s3); color: var(--dim); font-size: var(--t-sm); line-height: 1.45; }
+.set-note.reset-note { margin: var(--s3) 0 0; }
+
+.set-row { display: grid; grid-template-columns: 1fr auto; gap: var(--s2) var(--s4);
+  align-items: start; padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.settings section .set-row:first-of-type { border-top: 0; padding-top: 0; }
+.set-label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.set-label > span:first-child { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-md); font-weight: 550; }
+.set-hint { color: var(--dim); font-size: var(--t-sm); line-height: 1.45; max-width: 46ch; }
+.set-control { justify-self: end; display: flex; align-items: center; gap: var(--s2); }
+.set-control select { max-width: 220px; }
+
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline;
+  text-underline-offset: 2px; font: inherit; cursor: pointer; }
+.warn-text { color: var(--del); }
+.num-field { display: inline-flex; align-items: center; gap: var(--s2); }
+.num-field input { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.switch { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--dim); cursor: pointer; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 300px; }
+.chips code { font-family: var(--mono); font-size: var(--t-xs); background: var(--bg2);
+  border: 1px solid var(--line); border-radius: var(--r-sm); padding: 1px 5px; }
+.envs { display: flex; flex-direction: column; gap: 2px; align-items: flex-end; font-size: var(--t-sm); }
+
+@media (max-width: 560px) {
+  .set-row { grid-template-columns: 1fr; }
+  .set-control { justify-self: start; }
+  .chips { justify-content: flex-start; }
+  .envs { align-items: flex-start; }
+}
+
 /* ---- Reference panel: code that is NOT the change under review ---- */
-:root { --ref: #8250df; --ref-bg: #fbf7ff; }
-@media (prefers-color-scheme: dark) { :root { --ref: #a371f7; --ref-bg: #16121f; } }
+:root { --ref: light-dark(#1c7f9e, #56b6d4); --ref-bg: light-dark(#f6fbfc, #0a1114); }
 .ref-panel { min-width: 320px; flex: none; position: relative; display: flex; flex-direction: column;
-  border-left: 4px solid var(--ref); background: var(--ref-bg); height: 100vh; }
+  border-left: 2px solid var(--ref); background: var(--ref-bg); height: 100%; }
 .ref-grip { position: absolute; left: -6px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 2; touch-action: none; }
 .ref-grip:hover { background: color-mix(in srgb, var(--ref) 35%, transparent); }
 .ref-panel header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .ref-panel header .spacer { flex: 1; }
-.ref-badge { background: var(--ref); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .06em; padding: 1px 6px; border-radius: 4px; }
+.ref-badge { background: var(--ref); color: #fff; font-weight: 700; font-size: var(--t-xs); letter-spacing: .06em; padding: 1px 6px; border-radius: var(--r-sm); }
 .ref-title { padding: 6px 12px; }
 .ref-title code { font-weight: 600; }
 .ref-list { list-style: none; margin: 0; padding: 0 8px 6px; max-height: 30vh; overflow: auto; border-bottom: 1px solid var(--line); }
-.ref-list li { padding: 4px 6px; border-radius: 4px; cursor: pointer; font-size: 12px; }
-.ref-loc { display: flex; gap: 6px; align-items: center; font-size: 11px; }
-.ref-loc .decl { background: var(--ref); color: #fff; border-radius: 3px; padding: 0 4px; font-size: 10px; letter-spacing: .04em; }
+.ref-list li { padding: 4px 6px; border-radius: var(--r-sm); cursor: pointer; font-size: var(--t-sm); }
+.ref-loc { display: flex; gap: 6px; align-items: center; font-size: var(--t-xs); }
+.ref-loc .decl { background: var(--ref); color: #fff; border-radius: var(--r-sm); padding: 0 4px; font-size: var(--t-xs); letter-spacing: .04em; }
 .ref-src { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .ref-list li:hover { background: var(--line); }
 .ref-list li.active { background: var(--hl); }
 .ref-file { flex: 1; overflow: auto; }
-.ref-path { padding: 4px 12px; color: var(--ref); font-size: 12px; position: sticky; top: 0; background: var(--ref-bg); z-index: 1; }
+.ref-path { padding: 4px 12px; color: var(--ref); font-size: var(--t-sm); position: sticky; top: 0; background: var(--ref-bg); z-index: 1; }
 .ref-err { padding: 12px; color: var(--dim); }
 .ref-err pre { color: var(--fg); }
 
 /* Type check results */
-.diag-count { font-size: 11px; padding: 0 6px; border-radius: 10px; color: #fff; background: var(--del); }
+.diag-count { font-size: var(--t-xs); padding: 0 var(--s1); border-radius: var(--r-full); color: #fff; background: var(--del); }
 .diag-count.warn { background: var(--mod); }
-.diag { margin: 4px 12px; padding: 6px 8px; border-left: 3px solid var(--del); background: color-mix(in srgb, var(--del) 10%, var(--bg)); font-family: -apple-system, system-ui, sans-serif; white-space: pre-wrap; }
+.diag { margin: 4px 12px; padding: 6px 8px; border-left: 3px solid var(--del); background: color-mix(in srgb, var(--del) 10%, var(--bg)); font-family: var(--sans); white-space: pre-wrap; }
 .diag.warning { border-color: var(--mod); background: color-mix(in srgb, var(--mod) 10%, var(--bg)); }
 
-.hover-card { position: fixed; z-index: 10; max-width: 560px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); box-shadow: 0 4px 16px rgba(0,0,0,.2); pointer-events: none; }
-.hover-card pre { margin: 0; white-space: pre-wrap; font-size: 12px; }
-.notice { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: var(--fg); color: var(--bg); }
+.hover-card { position: fixed; z-index: 10; max-width: 560px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); box-shadow: var(--shadow-lg); pointer-events: none; }
+.hover-card pre { margin: 0; white-space: pre-wrap; font-size: var(--t-sm); }
+.notice { position: fixed; bottom: 16px; left: 50%; padding: 6px 12px; border-radius: var(--r-lg); background: var(--fg); color: var(--bg);
+  box-shadow: var(--shadow-lg); animation: notice-in .16s ease-out both; }
+@keyframes notice-in { from { transform: translate(-50%, 8px); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
 
-.file-filter { display: block; flex: 1; min-width: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+.file-filter { display: block; flex: 1; min-width: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
 .sidebar li.disabled { color: var(--dim); cursor: default; }
 .sidebar li.since { justify-content: space-between; }
-button.mini { padding: 0 5px; font-size: 11px; margin-left: auto; }
+button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 
 /* Draft comments: visible only to the reviewer until the review is submitted */
 .thread.draft { border-style: dashed; border-color: var(--mod); }
 .tag.draft-tag { color: var(--mod); }
 .submit-review { width: 100%; margin-top: 6px; background: var(--add); border-color: var(--add); color: #fff; font-weight: 600; }
+.submit-review:hover:not(:disabled) { background: color-mix(in srgb, #000 10%, var(--add)); border-color: var(--add); }
 
 /* Right-click menu on a symbol */
 .symbol-menu {
   position: fixed; z-index: 60; min-width: 210px; padding: 4px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
-  box-shadow: 0 8px 24px rgba(0,0,0,.24);
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg);
+  box-shadow: var(--shadow-lg);
 }
-.symbol-menu-title { padding: 4px 8px 6px; color: var(--dim); font-size: 11px; border-bottom: 1px solid var(--line); margin-bottom: 4px;
+.symbol-menu-title { padding: 4px 8px 6px; color: var(--dim); font-size: var(--t-xs); border-bottom: 1px solid var(--line); margin-bottom: 4px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .symbol-menu button {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  width: 100%; padding: 4px 8px; border: 0; border-radius: 5px; background: none; text-align: left;
+  width: 100%; padding: 4px 8px; border: 0; border-radius: var(--r); background: none; text-align: left;
 }
 .symbol-menu button:hover { background: var(--hl); }
-.symbol-menu kbd { color: var(--dim); font-size: 10px; border-bottom-width: 1px; }
+/* One row per comment: line number, then as much of the thread as fits. */
+.comment-menu { max-height: 320px; overflow-y: auto; }
+.comment-menu button { justify-content: flex-start; gap: 8px; font-size: var(--t-sm); color: var(--fg); }
+.comment-menu button:hover { background: var(--hl); }
+.comment-menu button[aria-current] { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+.comment-menu .preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comment-menu .tag { flex: none; font-size: var(--t-xs); color: var(--add); }
+.symbol-menu kbd { color: var(--dim); font-size: var(--t-xs); border-bottom-width: 1px; }
 
 /* Action offered when several lines are selected: a target you cannot miss,
    unlike the small button in the gutter. */
 .range-comment {
-  position: fixed; z-index: 40; padding: 4px 10px; border-radius: 6px;
+  position: fixed; z-index: 40; padding: 4px 10px; border-radius: var(--r);
   background: var(--accent); color: #fff; border: 0; font-weight: 600;
   box-shadow: 0 4px 12px rgba(0,0,0,.25); white-space: nowrap;
 }
 .range-comment:hover { filter: brightness(1.1); }
 
-.expand-file { padding: 0 6px; font-size: 11px; }
+.expand-file { padding: 0 6px; font-size: var(--t-xs); }
 
 /* A comment folded down to one line: enough to know it is there, small enough
    to read past. */
 .thread.collapsed { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; }
 .thread.collapsed:hover { border-color: var(--dim); }
 .thread.collapsed .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
-.thread-toggle { padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: 11px; line-height: 1; }
+.thread-toggle { padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: var(--t-xs); line-height: 1; }
 .thread-toggle:hover { color: var(--fg); background: none; }
 .thread .meta { display: flex; align-items: center; gap: 6px; }
+
+/* ---- Loading and empty: the two states that were one centred sentence ---- */
+/* A skeleton shaped like what is coming, so the layout does not jump when the
+   diff lands and you already know where to look. */
+.skeleton { padding: var(--s3); }
+.skel-file { margin-bottom: var(--s3); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: clip; box-shadow: var(--shadow); }
+.skel-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); background: var(--bg2); border-bottom: 1px solid var(--line); }
+.skel-body { padding: var(--s2) var(--s3); display: flex; flex-direction: column; gap: var(--s1); }
+.skel-bar { height: 10px; border-radius: var(--r-sm); background: var(--line); animation: skel 1.4s ease-in-out infinite; }
+@keyframes skel { 0%, 100% { opacity: .45 } 50% { opacity: .9 } }
+
+.empty { height: 100%; display: grid; place-items: center; padding: var(--s6); }
+.empty-inner { display: flex; flex-direction: column; align-items: center; gap: var(--s2); max-width: 46ch; text-align: center; }
+.empty .logo { color: var(--dim); opacity: .55; }
+.empty p { margin: 0; color: var(--dim); }
+.empty strong { font-size: var(--t-lg); font-weight: 600; color: var(--fg); letter-spacing: -.012em; }
+.empty .hint { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); color: var(--dim); font-size: var(--t-sm); }
+
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ---- Sidebar: every comment, including ones this view cannot render ---- */
+.comment-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline;
+  gap: var(--s2); cursor: pointer; }
+.comment-list .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comment-list li.elsewhere { opacity: .68; }
+
+/* ---- A comment whose line this diff no longer has ---- */
+.orphan { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--s4); }
+.orphan-panel { width: min(680px, 92vw); max-height: 84vh; overflow: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg); padding: var(--s4) var(--s5) var(--s5); }
+.orphan-head { display: flex; align-items: baseline; gap: var(--s3); }
+.orphan-head .mono { font-size: var(--t-sm); overflow-wrap: anywhere; }
+.orphan-head .mini { margin-left: auto; }
+.orphan-code { margin: 0 0 var(--s3); padding: var(--s2) var(--s3); overflow: auto;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r);
+  font-size: var(--t-sm); color: var(--dim); }
+.orphan .thread { margin: 0; }

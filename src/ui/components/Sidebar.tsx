@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react'
+import { useStored } from '../useStored'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
+import { Logo } from './Logo'
 import { ago, type DiffStyle } from '../App'
+import type { ThemeChoice } from './theme'
+
+/** Which panel the side bar is showing. VS Code's activity bar model: one rail
+ *  of icons, one panel at a time, instead of four stacked lists competing for
+ *  the same 300px. */
+export type View = 'files' | 'review' | 'comments'
 
 interface Props {
   meta: Meta
@@ -12,17 +20,88 @@ interface Props {
   active: string | null
   viewed: Set<string>
   comments: Comment[]
+  /** Every comment on the repository, including ones this view cannot render. */
+  allComments: Comment[]
   draftsTotal: number
   draftsHere: number
   onFile: (path: string) => void
+  /** Jump the review to one comment thread. */
+  onComment: (id: string) => void
   diffStyle: DiffStyle
   onDiffStyle: (s: DiffStyle) => void
+  theme: ThemeChoice
+  onTheme: (t: ThemeChoice) => void
+  allFolded: boolean
+  onFoldAll: () => void
   onExport: () => void
   onMarkReviewed: () => void
   onSubmitReview: () => void
   onBase: (base: string | null) => void
   filter: string
   onFilter: (f: string) => void
+  onSettings: () => void
+  view: View
+  onView: (v: View) => void
+}
+
+const NEXT: Record<ThemeChoice, ThemeChoice> = { light: 'dark', dark: 'system', system: 'light' }
+const THEME_LABEL: Record<ThemeChoice, string> = { light: 'Light', dark: 'Dark', system: 'Follows the system' }
+
+/** One corner button that cycles. The glyph names the mode you are in, and the
+ *  tooltip names the one you would get, so a single control still answers both. */
+function ThemeToggle({ theme, onTheme }: { theme: ThemeChoice; onTheme: (t: ThemeChoice) => void }) {
+  return (
+    <button
+      className="theme-toggle"
+      onClick={() => onTheme(NEXT[theme])}
+      title={`${THEME_LABEL[theme]}. Click for ${THEME_LABEL[NEXT[theme]].toLowerCase()}  ( t )`}
+      aria-label={`Colour theme: ${THEME_LABEL[theme]}. Change`}
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        {theme === 'light' && (
+          <>
+            <circle cx="8" cy="8" r="3.1" />
+            <path strokeLinecap="round" d="M8 1.1v1.5M8 13.4v1.5M14.9 8h-1.5M2.6 8H1.1M12.88 3.12l-1.06 1.06M4.18 11.82l-1.06 1.06M12.88 12.88l-1.06-1.06M4.18 4.18L3.12 3.12" />
+          </>
+        )}
+        {theme === 'dark' && <path d="M13.4 9.7A5.8 5.8 0 0 1 6.3 2.6a5.85 5.85 0 1 0 7.1 7.1z" strokeLinejoin="round" />}
+        {theme === 'system' && (
+          <>
+            <circle cx="8" cy="8" r="5.6" />
+            <path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor" stroke="none" />
+          </>
+        )}
+      </svg>
+    </button>
+  )
+}
+
+const VIEWS: { id: View; label: string; hint: string; path: string }[] = [
+  { id: 'files', label: 'Explorer', hint: 'Files in this review', path: 'M2.5 2.5h4l1.2 1.6h5.8v9.4H2.5z' },
+  { id: 'review', label: 'Rounds', hint: 'Review rounds and commits', path: 'M5.2 3.4a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4zm0 3.4v5.8m0 0a1.7 1.7 0 1 0 0 .1zM11 3.4a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4zm0 3.4c0 2.6-2.2 2.6-5.8 3.4' },
+  { id: 'comments', label: 'Comments', hint: 'Every comment on this repository', path: 'M2.6 3.2h10.8v7.2H7.4L4.4 13v-2.6H2.6z' },
+]
+
+function ActivityBar({ view, onView, badge }: { view: View; onView: (v: View) => void; badge: number }) {
+  return (
+    <nav className="activity-bar" aria-label="Side bar panels">
+      {VIEWS.map((v) => (
+        <button
+          key={v.id}
+          className={view === v.id ? 'on' : ''}
+          onClick={() => onView(v.id)}
+          title={`${v.label} — ${v.hint}`}
+          aria-label={v.label}
+          aria-pressed={view === v.id}
+        >
+          <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden="true">
+            <path d={v.path} />
+          </svg>
+          {v.id === 'comments' && badge > 0 && <span className="act-badge">{badge > 99 ? '99+' : badge}</span>}
+        </button>
+      ))}
+    </nav>
+  )
 }
 
 interface Node {
@@ -45,42 +124,71 @@ const counts = (f: FileDiffMetadata) =>
   f.hunks.reduce((a, h) => ({ add: a.add + h.additionCount, del: a.del + h.deletionCount }), { add: 0, del: 0 })
 
 export function Sidebar(p: Props) {
-  const { meta, commit, files, viewed, comments, active } = p
+  const { meta, commit, files, viewed, comments, active, view } = p
   const [pickBase, setPickBase] = useState(false)
+  // Which of them this view can actually put on a row, so the list can say so
+  // rather than letting the reviewer click into a toast.
+  const here = useMemo(() => new Set(comments.map((c) => c.id)), [comments])
   const nodes = useMemo(() => group(files), [files])
-  const open = comments.filter((c) => c.status === 'open').length
-  const commentsOn = (path: string) => comments.filter((c) => c.filePath === path).length
   // Only files in the current view can be viewed, so the denominator is honest.
   const viewedHere = files.filter((f) => viewed.has(f.name)).length
   const rounds = meta.patchsets
 
   return (
+    <>
+    <ActivityBar view={view} onView={p.onView} badge={p.allComments.length} />
     <aside className="sidebar">
       <header>
         <div className="repo">
-          <strong>{meta.repoName}</strong> <span className="dim">{meta.branch}</span>
+          <Logo />
+          <strong title={meta.repoName}>{meta.repoName}</strong>
+          <span className="dim branch" title={meta.branch}>{meta.branch}</span>
+          <ThemeToggle theme={p.theme} onTheme={p.onTheme} />
+          <button className="theme-toggle" onClick={p.onSettings} title="Settings  ( , )" aria-label="Settings">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.3" />
+              <path
+                strokeLinejoin="round"
+                d="M12.9 9.8a1.1 1.1 0 0 0 .22 1.21l.04.04a1.33 1.33 0 1 1-1.89 1.89l-.04-.04a1.1 1.1 0 0 0-1.21-.22 1.1 1.1 0 0 0-.67 1v.11a1.33 1.33 0 1 1-2.67 0v-.06a1.1 1.1 0 0 0-.72-1 1.1 1.1 0 0 0-1.21.22l-.04.04a1.33 1.33 0 1 1-1.89-1.89l.04-.04a1.1 1.1 0 0 0 .22-1.21 1.1 1.1 0 0 0-1-.67h-.11a1.33 1.33 0 1 1 0-2.67h.06a1.1 1.1 0 0 0 1-.72 1.1 1.1 0 0 0-.22-1.21l-.04-.04a1.33 1.33 0 1 1 1.89-1.89l.04.04a1.1 1.1 0 0 0 1.21.22h.05a1.1 1.1 0 0 0 .67-1v-.11a1.33 1.33 0 0 1 2.67 0v.06a1.1 1.1 0 0 0 .67 1 1.1 1.1 0 0 0 1.21-.22l.04-.04a1.33 1.33 0 1 1 1.89 1.89l-.04.04a1.1 1.1 0 0 0-.22 1.21v.05a1.1 1.1 0 0 0 1 .67h.11a1.33 1.33 0 0 1 0 2.67h-.06a1.1 1.1 0 0 0-1 .67z"
+              />
+            </svg>
+          </button>
         </div>
         <div className="row">
-          <button onClick={() => p.onDiffStyle(p.diffStyle === 'split' ? 'unified' : 'split')} title="s">{p.diffStyle}</button>
-          <button onClick={p.onExport} title="e">copy comments</button>
+          {/* Both options on screen, the current one lit: a lone toggle labelled with
+              its own state cannot say whether that state is what you have or what you get. */}
+          <div className="segmented" role="group" aria-label="diff layout">
+            {(['split', 'unified'] as const).map((s) => (
+              <button
+                key={s}
+                className={p.diffStyle === s ? 'on' : ''}
+                aria-pressed={p.diffStyle === s}
+                onClick={() => p.onDiffStyle(s)}
+                title={`Show the diff ${s === 'split' ? 'side by side' : 'as one column'}  (s)`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <button onClick={p.onExport} title="Copy every comment as markdown  (e)">copy comments</button>
         </div>
-        <div className="tallies">
-          <span title="comments awaiting a reply in this view">{open} open</span>
-          <span className="dim">·</span>
-          <span title="comments in this view">{comments.length} in view</span>
-        </div>
-        {p.draftsTotal > 0 && (
-          <button className="submit-review" onClick={p.onSubmitReview} title="S">
-            Submit review · {p.draftsTotal} draft{p.draftsTotal > 1 ? 's' : ''}
-            {p.draftsTotal > p.draftsHere && <em> ({p.draftsTotal - p.draftsHere} in other views)</em>}
-          </button>
+        {p.draftsTotal > p.draftsHere && (
+          <p className="panel-empty dim">{p.draftsTotal - p.draftsHere} draft comment(s) sit in other views.</p>
         )}
       </header>
 
+      {view === 'review' && (
       <section>
         <h3>Review</h3>
         <ul>
-          <li className={commit === 'all' ? 'active' : ''} onClick={() => p.onCommit('all')}>
+          <li
+            className={commit === 'all' ? 'active' : ''}
+            onClick={() => p.onCommit('all')}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onCommit('all'))}
+            tabIndex={0}
+            role="button"
+            aria-current={commit === 'all' ? 'true' : undefined}
+          >
             <span className="mono dim">all</span>
             <span className="name">{meta.base ? `${meta.base} → worktree` : 'HEAD → worktree'}</span>
             <button className="mini" onClick={(e) => { e.stopPropagation(); setPickBase((v) => !v) }} title="change what you are reviewing">
@@ -108,27 +216,46 @@ export function Sidebar(p: Props) {
             <li className="disabled" title="press m to mark the current state as reviewed">
               <span className="mono dim">since</span>
               <span className="name">no review rounds yet</span>
-              <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="m">mark round</button>
+              <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="Mark the current state as a review round  (m)">mark round</button>
             </li>
           )}
           {rounds.map((r, i) => (
-            <li key={r.n} className={commit === `since:${r.n}` ? 'active' : ''} onClick={() => p.onCommit(`since:${r.n}`)} title={new Date(r.at).toLocaleString()}>
+            <li
+              key={r.n}
+              className={commit === `since:${r.n}` ? 'active' : ''}
+              onClick={() => p.onCommit(`since:${r.n}`)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onCommit(`since:${r.n}`))}
+              tabIndex={0}
+              role="button"
+              aria-current={commit === `since:${r.n}` ? 'true' : undefined}
+              title={new Date(r.at).toLocaleString()}
+            >
               <span className="mono dim">since {r.n}</span>
               <span className="name">{i === rounds.length - 1 ? 'latest round' : `round ${r.n}`} · {ago(r.at)}</span>
               {i === rounds.length - 1 && (
-                <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="m">mark round</button>
+                <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="Mark the current state as a review round  (m)">mark round</button>
               )}
             </li>
           ))}
         </ul>
       </section>
+      )}
 
-      {meta.commits.length > 0 && (
+      {view === 'review' && meta.commits.length > 0 && (
         <section>
           <h3>Commits</h3>
           <ul>
             {meta.commits.map((c) => (
-              <li key={c.sha} className={commit === c.sha ? 'active' : ''} onClick={() => p.onCommit(c.sha)} title={`${c.author} · ${new Date(c.date).toLocaleString()}`}>
+              <li
+                key={c.sha}
+                className={commit === c.sha ? 'active' : ''}
+                onClick={() => p.onCommit(c.sha)}
+                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onCommit(c.sha))}
+                tabIndex={0}
+                role="button"
+                aria-current={commit === c.sha ? 'true' : undefined}
+                title={`${c.author} · ${new Date(c.date).toLocaleString()}`}
+              >
                 <span className="mono dim">{c.short}</span>
                 <span className="name">{c.subject}</span>
               </li>
@@ -137,13 +264,50 @@ export function Sidebar(p: Props) {
         </section>
       )}
 
+      {view === 'comments' && (
+        <section className="all-comments">
+          <h3 className="files-head">
+            <span>Comments <span className="dim">{p.allComments.length} in all</span></span>
+          </h3>
+          {p.allComments.length === 0 && <p className="panel-empty dim">No comments yet. Press <kbd>c</kbd> on a line to write one.</p>}
+          {p.allComments.length > 0 && (
+            <ul className="comment-list">
+              {[...p.allComments]
+                .sort((a, b) => a.filePath.localeCompare(b.filePath) || a.lineNumber - b.lineNumber)
+                .map((c) => (
+                  <li
+                    key={c.id}
+                    onClick={() => p.onComment(c.id)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onComment(c.id))}
+                    tabIndex={0}
+                    role="button"
+                    title={c.body}
+                    className={here.has(c.id) ? '' : 'elsewhere'}
+                  >
+                    <span className="mono dim">
+                      {c.filePath.split('/').pop()}:{c.lineNumber}
+                    </span>
+                    <span className="preview">{c.body}</span>
+                    {c.status === 'draft' && <span className="tag draft-tag">draft</span>}
+                    {c.status === 'resolved' && <span className="tag">resolved</span>}
+                    {!here.has(c.id) && <span className="tag">other view</span>}
+                  </li>
+                ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {view === 'files' && (
       <section className="files">
-        <h3>
-          Files <span className="dim">{viewedHere} of {files.length} viewed</span>
+        <h3 className="files-head">
+          <span>Files <span className="dim">{viewedHere} of {files.length} viewed</span></span>
+          <button className="mini" onClick={p.onFoldAll} title={`${p.allFolded ? 'Expand' : 'Collapse'} every file  (a)`}>{p.allFolded ? 'expand all' : 'collapse all'}</button>
         </h3>
         <div className="filter-row">
           <input
             className="file-filter"
+            aria-label="Filter files by path"
             placeholder="filter files  ( / )"
             value={p.filter}
             onChange={(e) => p.onFilter(e.target.value)}
@@ -160,18 +324,34 @@ export function Sidebar(p: Props) {
             {node.dir && <div className="dirname mono" title={node.dir}>{node.dir}/</div>}
             <ul>
               {node.files.map((f) => {
-                const n = commentsOn(f.name)
+                const own = comments.filter((c) => c.filePath === f.name)
+                const n = own.length
                 const { add, del } = counts(f)
                 return (
                   <li
                     key={f.name}
                     className={`${f.name === active ? 'active' : ''} ${viewed.has(f.name) ? 'viewed' : ''}`}
                     onClick={() => p.onFile(f.name)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onFile(f.name))}
+                    tabIndex={0}
+                    role="button"
+                    aria-current={f.name === active ? 'true' : undefined}
                     title={f.name}
                   >
                     <span className={`type type-${f.type}`}>{f.type[0].toUpperCase()}</span>
                     <span className="name">{node.dir ? f.name.slice(node.dir.length + 1) : f.name}</span>
-                    {n > 0 && <span className="badge">{n}</span>}
+                    {n > 0 && (
+                      <button
+                        className="badge"
+                        title={`Jump to the first of ${n} comment${n > 1 ? 's' : ''}  (] / [ to walk them)`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          p.onComment(own.sort((a, b) => a.lineNumber - b.lineNumber)[0].id)
+                        }}
+                      >
+                        {n}
+                      </button>
+                    )}
                     <span className="delta mono">
                       {add > 0 && <span className="add">+{add}</span>}
                       {del > 0 && <span className="del">−{del}</span>}
@@ -182,20 +362,10 @@ export function Sidebar(p: Props) {
             </ul>
           </div>
         ))}
-        {meta.excluded.length > 0 && (
-          <p className="excluded dim">Hidden by config: {meta.excluded.join(', ')}</p>
-        )}
-        {meta.environments.length > 0 && (
-          <p className="excluded dim">
-            {meta.environments.map((e) => (
-              <span key={e.name} className="env-line" title={e.detail || 'no interpreter resolved'}>
-                {e.name} → <span className="mono">{e.detail ? e.detail.replace(/^.*\/([^/]+\/bin\/[^/]+)$/, '$1') : 'default'}</span>
-              </span>
-            ))}
-          </p>
-        )}
       </section>
-      <footer className="dim">press <kbd>?</kbd> for keys</footer>
+      )}
+      <footer className="dim">press <kbd>?</kbd> for keys · <kbd>,</kbd> for settings</footer>
     </aside>
+    </>
   )
 }

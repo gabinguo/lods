@@ -96,11 +96,18 @@ export function useSymbols() {
     [follow, lookup],
   )
 
+  // The timer can be cancelled, but a request already in flight cannot: without
+  // this the answer for a token the pointer left seconds ago still pops a card,
+  // over whatever the reviewer moved on to. Every hover gets a ticket; only the
+  // newest one is allowed to show.
+  const hoverTicket = useRef(0)
+
   const tokenEnter = useCallback((path: string, line: number, col: number, el: HTMLElement) => {
     window.clearTimeout(hoverTimer.current)
+    const ticket = ++hoverTicket.current
     hoverTimer.current = window.setTimeout(async () => {
       const info = await lang.hover(path, line, col).catch(() => null)
-      if (!info) return
+      if (!info || ticket !== hoverTicket.current) return
       const r = el.getBoundingClientRect()
       setHover({ ...info, x: r.left, y: r.bottom + 4 })
     }, 350)
@@ -108,6 +115,7 @@ export function useSymbols() {
 
   const tokenLeave = useCallback(() => {
     window.clearTimeout(hoverTimer.current)
+    hoverTicket.current++
     setHover(null)
   }, [])
 
