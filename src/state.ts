@@ -10,7 +10,7 @@ import { basename, join } from 'node:path'
  * every project, and there is a single directory to clear.
  */
 export function stateRoot(): string {
-  const base = process.env.REVIEW_LODS_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'review-lods')
+  const base = process.env.LODS_STATE || join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'lods')
   return base
 }
 
@@ -26,11 +26,11 @@ export function stateDir(repoRoot: string): string {
 }
 
 /**
- * Earlier versions wrote into `.git/review-lods`. Move that across the first
+ * Earlier versions wrote into `.git/lods`. Move that across the first
  * time so an in-progress review is not lost, and leave the old copy alone.
  */
 export function migrateFromGitDir(gitDir: string, dir: string) {
-  const old = join(gitDir, 'review-lods')
+  const old = join(gitDir, 'lods')
   if (!existsSync(old)) return
   for (const name of ['comments.json', 'patchsets.json']) {
     const from = join(old, name)

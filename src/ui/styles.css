@@ -146,9 +146,21 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .sidebar li.picker { padding: var(--s1) var(--s2); }
 .sidebar li.picker select { width: 100%; font: inherit; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
 .dirgroup { margin-bottom: 4px; }
-.dirname { padding: 6px 12px 2px; font-size: var(--t-xs); color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+/* Folder rows are the explorer's own: a twisty, the path, and how many files
+   are under it, on one clickable line. */
+.dirname { display: flex; align-items: center; gap: var(--s1); width: 100%; padding: 3px var(--s2); border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--dim); font-size: var(--t-xs); text-align: left; }
+.dirname:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, transparent); border-color: transparent; color: var(--fg); }
+.dirname:active:not(:disabled) { transform: none; }
+.dirname span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dirname .dim { margin-left: auto; }
+.chev { flex: none; transform: rotate(90deg); transition: transform .12s ease; }
+.chev.shut { transform: none; }
 .dirgroup li { padding-left: var(--s5); }
-.delta { margin-left: auto; font-size: var(--t-xs); display: flex; gap: 4px; }
+/* The git status letter sits where VS Code puts its decorations: hard right,
+   after the name, coloured by what happened to the file. */
+.sidebar li .type { margin-left: auto; }
+.delta { font-size: var(--t-xs); display: flex; gap: 4px; }
 .delta .add { color: var(--add); }
 .delta .del { color: var(--del); }
 .filter-row { display: flex; gap: 4px; align-items: center; padding: 0 8px 4px; }
@@ -405,3 +417,21 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
   background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r);
   font-size: var(--t-sm); color: var(--dim); }
 .orphan .thread { margin: 0; }
+
+/* ---- Quick open / command palette: VS Code's drops from the top edge ---- */
+/* margin:0 because a <dialog> centres itself with margin:auto, which would
+   drop the panel into the middle of the window rather than under the title bar. */
+.palette { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100vh; display: grid; justify-items: center; align-content: start; padding-top: 8vh; }
+.pal-panel { width: min(620px, 92vw); background: var(--bg2); border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg); overflow: hidden; }
+.pal-panel input { width: 100%; box-sizing: border-box; font: inherit; padding: var(--s2) var(--s3);
+  border: 0; border-bottom: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.pal-panel input:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.pal-panel ul { list-style: none; margin: 0; padding: var(--s1); max-height: 46vh; overflow: auto; }
+.pal-panel li { display: flex; gap: var(--s2); align-items: baseline; padding: var(--s1) var(--s2); border-radius: var(--r-sm);
+  cursor: pointer; white-space: nowrap; overflow: hidden; }
+.pal-panel li .name { flex: none; overflow: hidden; text-overflow: ellipsis; }
+.pal-panel li .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); }
+/* VS Code fills the highlighted row with the accent rather than a grey. */
+.pal-panel li.active { background: var(--accent); color: var(--accent-fg); }
+.pal-panel li.active .dim { color: var(--accent-fg); opacity: .8; }

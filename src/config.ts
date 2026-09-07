@@ -46,7 +46,7 @@ export interface Config {
   languages?: Record<string, LspServer>
 }
 
-export const CONFIG_FILE = '.review-lods.json'
+export const CONFIG_FILE = '.lods.json'
 
 const PY_EXT = ['.py', '.pyi']
 /** Virtualenv directory names worth looking for when nothing else says where it is. */

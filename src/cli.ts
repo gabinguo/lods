@@ -20,9 +20,9 @@ const { values, positionals } = parseArgs({
 })
 
 if (values.help) {
-  console.log(`review-lods — local, keyboard-first code review
+  console.log(`lods — local, keyboard-first code review
 
-Usage: review-lods [base] [options]
+Usage: lods [base] [options]
 
   base                 Review commits since <base> (e.g. origin/dev) plus the
                        worktree. Compares from the merge base, so upstream work
@@ -33,24 +33,24 @@ Usage: review-lods [base] [options]
   -p, --port <port>    Port (default: random free port)
       --host <host>    Bind address (default: 127.0.0.1)
       --no-open        Don't open the browser
-  -c, --config <file>  Language/environment config (default: .review-lods.json in the repo)
+  -c, --config <file>  Language/environment config (default: .lods.json in the repo)
       --state          Show where reviews are saved, and what is saved
       --clear          Forget this repository's review (comments, rounds, viewed)
       --clear-all      Forget every saved review
 
-Config example (.review-lods.json):
+Config example (.lods.json):
   { "typescript": { "root": "packages/web" },
     "python": { "venv": ".venv" } }`)
   process.exit(0)
 }
 
-// diffx takes raw git-diff args after `--`; review-lods takes a single base, so
+// diffx takes raw git-diff args after `--`; lods takes a single base, so
 // a `--` here silently swallows later flags (a `-p` after it becomes a base).
 if (positionals.length > 1) {
   console.error(
-    `review-lods: expected one base, got ${positionals.length}: ${positionals.join(' ')}\n` +
+    `lods: expected one base, got ${positionals.length}: ${positionals.join(' ')}\n` +
       `Pass the base on its own, with flags before it — no "--" is needed:\n` +
-      `  review-lods origin/dev -p 4747`,
+      `  lods origin/dev -p 4747`,
   )
   process.exit(1)
 }
@@ -62,7 +62,7 @@ if (values.state || values.clear || values['clear-all']) {
     console.log(gone.length ? `Cleared ${gone.length} saved review${gone.length > 1 ? 's' : ''}.` : 'Nothing saved.')
   } else if (values.clear) {
     if (!isGitRepo()) {
-      console.error('review-lods: --clear must run inside the repository whose review you want to forget')
+      console.error('lods: --clear must run inside the repository whose review you want to forget')
       process.exit(1)
     }
     const { repoRoot } = await import('./git.js')
@@ -80,14 +80,14 @@ if (values.state || values.clear || values['clear-all']) {
 }
 
 if (!isGitRepo()) {
-  console.error('review-lods: not inside a git repository')
+  console.error('lods: not inside a git repository')
   process.exit(1)
 }
 
 const here = dirname(fileURLToPath(import.meta.url))
 
 if (await portInUse(Number(values.port), values.host)) {
-  console.error(`review-lods: port ${values.port} is already in use. Pick another with -p, or stop what is on it.`)
+  console.error(`lods: port ${values.port} is already in use. Pick another with -p, or stop what is on it.`)
   process.exit(1)
 }
 
@@ -101,9 +101,9 @@ try {
     config: values.config,
   })
 } catch (e) {
-  console.error(`review-lods: ${(e as Error).message}`)
+  console.error(`lods: ${(e as Error).message}`)
   process.exit(1)
 }
 const url = `http://${values.host === '0.0.0.0' ? '127.0.0.1' : values.host}:${port}`
-console.log(`review-lods running at ${url}`)
+console.log(`lods running at ${url}`)
 if (!values['no-open']) (await import('open')).default(url)

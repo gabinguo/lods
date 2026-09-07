@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const repo = mkdtempSync(join(tmpdir(), 'review-lods-test-'))
+const repo = mkdtempSync(join(tmpdir(), 'lods-test-'))
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf-8', stdio: 'pipe' })
 const write = (rel: string, text: string) => {
   mkdirSync(join(repo, rel, '..'), { recursive: true })
@@ -18,8 +18,8 @@ const write = (rel: string, text: string) => {
 process.chdir(repo)
 // Keep the test's review state out of the developer's real one, and out of the
 // repository under review, which is the property being asserted below.
-const stateHome = mkdtempSync(join(tmpdir(), 'review-lods-state-'))
-process.env.REVIEW_LODS_STATE = stateHome
+const stateHome = mkdtempSync(join(tmpdir(), 'lods-state-'))
+process.env.LODS_STATE = stateHome
 git('init', '-q')
 git('config', 'user.email', 't@x')
 git('config', 'user.name', 't')

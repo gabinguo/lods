@@ -1,29 +1,63 @@
-# review-lods
+<div align="center">
 
-Local, keyboard-first code review for git. Review like the old days: commit by
-commit, with threads that persist, in a UI that stays fast on big diffs.
+<img src="docs/logo.svg" width="88" alt="lods">
 
-Built for humans reviewing AI-written code. Not a linter, not an AI reviewer.
+# lods
 
-## Run
+**Code review like the old days — local, keyboard-first, in your terminal's browser.**
+
+Commit by commit. Threads that survive a restart. Your editor's understanding of
+the code, while you review it.
+
+[![CI](https://github.com/gabinguo/lods/actions/workflows/ci.yml/badge.svg)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/lods?color=%2358a6ff)](https://www.npmjs.com/package/lods)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![node](https://img.shields.io/badge/node-%E2%89%A520-3fb950)](https://nodejs.org)
+
+</div>
+
+---
+
+You write less code than you read now. Agents ship diffs faster than a GitHub PR
+page can render them, and reviewing 4,000 lines in a browser tab that forgets
+your comments on reload is not review — it is scrolling.
+
+lods runs on your machine, over your git repo, with no account and no upload:
+
+- **Gerrit's review model, locally** — commits, review rounds (`m`), drafts you submit as one round (`S`).
+- **Go to definition while reviewing** — `⌘`+click any symbol. Real language servers: TypeScript in-process, Python, Go, Rust, anything on stdio.
+- **Fast on huge diffs** — the renderer stays smooth where a MR page stalls; lockfiles get excluded, not rendered.
+- **Reads around the change** — expand unmodified lines, or show the whole file, without leaving the review.
+- **Keyboard-first** — `j` `k` `n` `p` `v` `c` `/`. Mouse optional.
+- **Persistent state** — comments, rounds and viewed progress live outside the repo and survive restarts.
+- **Agent-ready** — a plain HTTP API plus two skills, so your coding agent opens the review and applies your comments afterwards.
+
+## Quick start
+
+```bash
+npx lods                 # review the worktree against HEAD
+npx lods origin/dev      # review your branch against origin/dev
+npx lods main..feature   # review a range
+```
+
+Install it for good:
+
+```bash
+npm i -g lods
+lods
+```
+
+## From source
 
 ```bash
 npm install
 npm run dev            # server on :4747, Vite UI on :5173 (proxies /api)
-```
-
-Or build and use as a CLI in any repo:
-
-```bash
-npm run build
-node dist/cli.js            # review worktree vs HEAD
-node dist/cli.js origin/dev # review your branch against origin/dev, plus the worktree
-node dist/cli.js main..dev  # review a range
+npm run build && node dist/cli.js
 ```
 
 ## Reading around a change
 
-The diff carries only the changed hunks, so review-lods fetches both versions of
+The diff carries only the changed hunks, so lods fetches both versions of
 each file and rebuilds a whole-file diff in the background. That is what makes
 the "N unmodified lines" separators expandable: click one to pull in the
 surrounding code without leaving the review.
@@ -36,6 +70,17 @@ Clicking a file header folds the file down to one line, and clicking that line
 opens it again. Folding and viewed are separate: marking a file viewed folds
 it, but opening it again to check something leaves it viewed.
 
+## The workbench
+
+The window is laid out the way your editor is: an activity bar on the far left
+switching the side panel between **Explorer**, **Rounds** and **Comments**, and
+a status strip along the bottom carrying the branch, the `+/−` tally, viewed
+progress and the drafts you have not submitted. Colours, corners and type come
+from VS Code's own Light Modern and Dark Modern themes, and the code area
+defaults to Light+ / Dark+ — pick any other syntax theme in settings (`,`).
+
+`⌘P` opens a file by name, `⌘⇧P` the command palette; every key below is in it.
+
 ## Keys
 
 | key | action |
@@ -43,12 +88,17 @@ it, but opening it again to check something leaves it viewed.
 | `j` / `k` | next / previous file |
 | `v` | mark current file viewed (collapses it) |
 | `s` | split / unified |
+| `t` | light / dark / follow the system |
+| `a` | collapse / expand every file |
 | `e` | copy all comments as markdown |
 | `n` / `p` | next / previous change block |
 | `/` | filter files |
 | `c` | comment on the current change (or the selected lines) |
 | `m` | mark a review round |
 | `S` | submit review (publish all drafts) |
+| `,` | settings |
+| `⌘P` | go to file |
+| `⌘⇧P` | command palette |
 | `?` | help |
 | `⌘`+click | go to definition, or references when already on it |
 | `⌥`+click | find references |
@@ -79,11 +129,30 @@ navigating; `⌫` walks back.
 
 Off by default. A review is about the change, and a project's existing
 diagnostics belong to whoever owns them, not to the reviewer. Turn it on with
-`"diagnostics": true` in `.review-lods.json` and errors appear inline on changed
+`"diagnostics": true` in `.lods.json` and errors appear inline on changed
 lines only, with a count in the file header. Definitions, references and hover
 are always available and unaffected by this setting.
 
-## Dependency environment (`.review-lods.json`)
+## Settings
+
+Everything the reviewer can change lives behind the gear in the sidebar, or
+`,`. Appearance, syntax colours, the review base, the collapse threshold and
+type errors are all there.
+
+Two kinds of setting sit in that panel and it says which is which. Appearance
+is yours, remembered in this browser. The collapse threshold and type errors
+have a project answer in `.lods.json` that is committed and shared;
+changing one in the panel overrides it for you only, says so, and offers the
+way back to the project value.
+
+Syntax colours are chosen per appearance mode, the way an editor does it: one
+theme for light, one for dark, from the 63 that ship with the renderer —
+Dark+, Monokai, Dracula, One Dark Pro, Nord, Tokyo Night, Solarized, Gruvbox,
+Catppuccin and the rest. They load on demand, so the choice costs nothing until
+you make it. The default pair is GitHub's high-contrast build, which is the
+only one guaranteed to clear 4.5:1 on a tinted diff row.
+
+## Dependency environment (`.lods.json`)
 
 Review-time navigation must see the same dependencies as development time, so
 point the tool at them. Optional file in the repo root (or pass `-c file`):
@@ -126,11 +195,11 @@ return 501 explaining what is missing — for Python that is usually just
 
 ## Reviewing a branch
 
-Name the base as a plain argument. There is no `--` separator; review-lods takes
+Name the base as a plain argument. There is no `--` separator; lods takes
 a base, not raw git-diff arguments.
 
 ```bash
-review-lods origin/dev
+lods origin/dev
 ```
 
 The comparison starts at the merge base, so commits that landed on `origin/dev`
@@ -175,22 +244,23 @@ repositories under review, so closing the server does not lose a half-finished
 review and no project gets a state directory of its own:
 
 ```
-~/.local/state/review-lods/<repo>-<hash>/
+~/.local/state/lods/<repo>-<hash>/
 ```
 
 Nothing is cleaned automatically. Clear it when you decide the review is done:
 
 ```bash
-review-lods --state       # where it is, and what is saved
-review-lods --clear       # forget this repository's review
-review-lods --clear-all   # forget every saved review
+lods --state       # where it is, and what is saved
+lods --clear       # forget this repository's review
+lods --clear-all   # forget every saved review
 ```
 
-Set `REVIEW_LODS_STATE` to keep it somewhere else. State written by earlier
-versions into `.git/review-lods` is migrated across on first run.
+Set `LODS_STATE` to keep it somewhere else. State written by earlier
+versions into `.git/lods` is migrated across on first run.
 
-Viewed progress is tracked per view, so marking files off while reviewing a
-round does not mark them off in the whole-range view.
+Viewed progress is tracked per branch, base and view, so marking files off
+while reviewing a round does not mark them off in the whole-range view, and
+switching to another branch's review starts with nothing viewed.
 
 API for agents (or scripts):
 
@@ -223,8 +293,8 @@ repository are refused with 403.
 
 `skills/` holds two skills for coding agents:
 
-- `review-lods-start` — launch a review and hand the URL over, then wait.
-- `review-lods-finish` — read the submitted comments, apply the changes, reply,
+- `lods-start` — launch a review and hand the URL over, then wait.
+- `lods-finish` — read the submitted comments, apply the changes, reply,
   and resolve each thread.
 
 ## Tests
@@ -244,7 +314,7 @@ rounds, loses comments on restart, is mouse-first, and shows you a diff with no
 way to look at the code around it. GitLab MRs have the review model right but
 render slowly on large diffs.
 
-review-lods takes the Gerrit/GitLab review model — commits, review rounds,
+lods takes the Gerrit/GitLab review model — commits, review rounds,
 drafts submitted as one round of feedback — runs it locally on a fast renderer,
 and adds the thing both of them lack: your editor's understanding of the code,
 so you can jump to a definition while reviewing instead of guessing.

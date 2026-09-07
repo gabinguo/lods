@@ -159,8 +159,8 @@ export function readWorktreeFile(path: string): string | null {
  * reviewed" so the next round can show only what changed since.
  */
 export function worktreeTree(): string {
-  mkdirSync(join(gitDir(), 'review-lods'), { recursive: true })
-  const tmp = join(gitDir(), 'review-lods', `index-${process.pid}`)
+  mkdirSync(join(gitDir(), 'lods'), { recursive: true })
+  const tmp = join(gitDir(), 'lods', `index-${process.pid}`)
   const env = { ...process.env, GIT_INDEX_FILE: tmp }
   try {
     execFileSync('git', ['read-tree', 'HEAD'], { env, stdio: 'pipe' })

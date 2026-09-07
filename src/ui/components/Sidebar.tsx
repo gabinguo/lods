@@ -126,6 +126,7 @@ const counts = (f: FileDiffMetadata) =>
 export function Sidebar(p: Props) {
   const { meta, commit, files, viewed, comments, active, view } = p
   const [pickBase, setPickBase] = useState(false)
+  const [shut, setShut] = useState<Set<string>>(new Set())
   // Which of them this view can actually put on a row, so the list can say so
   // rather than letting the reviewer click into a toast.
   const here = useMemo(() => new Set(comments.map((c) => c.id)), [comments])
@@ -321,8 +322,27 @@ export function Sidebar(p: Props) {
         </div>
         {nodes.map((node) => (
           <div key={node.dir} className="dirgroup">
-            {node.dir && <div className="dirname mono" title={node.dir}>{node.dir}/</div>}
-            <ul>
+            {node.dir && (
+              <button
+                className="dirname"
+                title={node.dir}
+                aria-expanded={!shut.has(node.dir)}
+                onClick={() =>
+                  setShut((prev) => {
+                    const next = new Set(prev)
+                    next.has(node.dir) ? next.delete(node.dir) : next.add(node.dir)
+                    return next
+                  })
+                }
+              >
+                <svg className={`chev ${shut.has(node.dir) ? 'shut' : ''}`} width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 4l4 4-4 4" />
+                </svg>
+                <span className="mono">{node.dir}</span>
+                <span className="dim">{node.files.length}</span>
+              </button>
+            )}
+            <ul hidden={shut.has(node.dir)}>
               {node.files.map((f) => {
                 const own = comments.filter((c) => c.filePath === f.name)
                 const n = own.length
@@ -338,8 +358,8 @@ export function Sidebar(p: Props) {
                     aria-current={f.name === active ? 'true' : undefined}
                     title={f.name}
                   >
-                    <span className={`type type-${f.type}`}>{f.type[0].toUpperCase()}</span>
                     <span className="name">{node.dir ? f.name.slice(node.dir.length + 1) : f.name}</span>
+                    <span className={`type type-${f.type}`} title={f.type}>{f.type[0].toUpperCase()}</span>
                     {n > 0 && (
                       <button
                         className="badge"

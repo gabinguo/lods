@@ -1,10 +1,10 @@
 ---
-name: review-lods-finish
-description: "Finish a code review: read the human's comments from the running review-lods server, apply the changes they asked for, reply to each, and resolve it. Use when the user says they are done reviewing or invokes /review-lods-finish."
+name: lods-finish
+description: "Finish a code review: read the human's comments from the running lods server, apply the changes they asked for, reply to each, and resolve it. Use when the user says they are done reviewing or invokes /lods-finish."
 user_invocable: true
 ---
 
-# Act on a review-lods review
+# Act on a lods review
 
 ## 1. Read the comments
 
@@ -12,7 +12,7 @@ user_invocable: true
 curl -s http://localhost:4747/api/comments
 ```
 
-Use the port from the earlier `review-lods` output if it was not 4747.
+Use the port from the earlier `lods` output if it was not 4747.
 
 Each comment carries `filePath`, `lineNumber`, `side` (`additions` = the new
 version, `deletions` = the old one), `lineContent`, `body`, and `status`.
@@ -50,7 +50,7 @@ The reviewer's browser updates within a few seconds, so they can watch progress.
 ## 4. Close the loop
 
 Report what you changed, what you answered, and anything you pushed back on.
-Then tell the user to press `m` in review-lods to mark a review round: their next
+Then tell the user to press `m` in lods to mark a review round: their next
 pass can then show only what changed since, rather than the whole diff again.
 
 ## Whole-review export

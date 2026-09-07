@@ -5,6 +5,7 @@ import type { Comment, Meta } from '../types'
 import { api } from './api'
 import { Sidebar, type View } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
+import { Palette, type Command } from './components/Palette'
 import { FileCard } from './components/FileCard'
 import { RefPanel } from './components/RefPanel'
 import { SymbolMenu } from './components/SymbolMenu'
@@ -408,6 +409,25 @@ export function App() {
     setCommentAt({ at, nonce: Date.now() })
   }, [scrollTo])
 
+  // The palette and the key map are the same actions reached two ways, so the
+  // list is built from the handlers the keys already call.
+  const commands = useMemo<Command[]>(
+    () => [
+      { id: 'split', label: `Diff layout: ${diffStyle === 'split' ? 'unified' : 'split'}`, hint: 's', run: () => setDiffStyle((x) => (x === 'split' ? 'unified' : 'split')) },
+      { id: 'theme', label: 'Colour theme: next', hint: 't', run: () => setTheme((t) => (t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light')) },
+      { id: 'fold', label: 'Collapse or expand every file', hint: 'a', run: toggleFoldAll },
+      { id: 'round', label: 'Mark a review round', hint: 'm', run: markReviewed },
+      { id: 'submit', label: 'Submit review (publish drafts)', hint: 'S', run: submitReview },
+      { id: 'export', label: 'Copy every comment as markdown', hint: 'e', run: exportMd },
+      { id: 'explorer', label: 'Show the Explorer', run: () => setSideView('files') },
+      { id: 'rounds', label: 'Show rounds and commits', run: () => setSideView('review') },
+      { id: 'allcomments', label: 'Show every comment', run: () => setSideView('comments') },
+      { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
+      { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
+    ],
+    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, exportMd, setSideView],
+  )
+
   useKeys(
     useMemo(
       () => ({
@@ -676,11 +696,14 @@ export function App() {
             <tr><td>right-click</td><td>definition, references, copy location</td></tr>
             <tr><td>hover</td><td>type info</td></tr>
             <tr><td><kbd>⌫</kbd> / <kbd>Esc</kbd></td><td>back / close Reference panel</td></tr>
+            <tr><td><kbd>⌘P</kbd></td><td>go to file</td></tr>
+            <tr><td><kbd>⌘⇧P</kbd></td><td>command palette</td></tr>
             <tr><td><kbd>?</kbd></td><td>this help</td></tr>
           </tbody>
         </table>
       </Overlay>
     </div>
+    <Palette files={allFiles.map((f) => f.name)} commands={commands} onFile={scrollTo} />
     <StatusBar
       meta={meta}
       files={files}

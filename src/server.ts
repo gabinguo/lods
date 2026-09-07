@@ -3,6 +3,7 @@ import { createServer } from 'node:net'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { compress } from 'hono/compress'
 import { GitError, blobContent, branch, commitDiff, gitDir, listCommits, listRefs, rangeDiff, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore, toMarkdown } from './store.js'
 import { Workspace } from './lang.js'
@@ -14,6 +15,19 @@ import type { Comment } from './types.js'
 
 export function createApp(opts: { clientDir: string; base: string | null; config?: string }) {
   const app = new Hono()
+
+  // A review is mostly text on the wire: the patch, both versions of every
+  // file, the bundle. Gzip cuts all of it by about two thirds, and the CPU it
+  // costs is free next to the git subprocesses on the same event loop.
+  app.use('*', compress())
+
+  // Vite hashes asset filenames, so a name can never mean two things: cache
+  // them forever and a reload costs nothing. index.html has no hash and must
+  // stay revalidated or a rebuild would never reach an open tab.
+  app.use('/assets/*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'public, max-age=31536000, immutable')
+  })
   const root = repoRoot()
   const config = loadConfig(root, opts.config)
   const TS_EXT = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
@@ -134,8 +148,13 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     // database is an unstaged worktree blob, whose hash git computes without
     // storing it, so fall back to the file on disk.
     const oldText = /^0+$/.test(oldOid) ? '' : blobContent(oldOid)
-    const newText = /^0+$/.test(newOid) ? '' : (blobContent(newOid) ?? readWorktreeFile(path))
+    const newBlob = /^0+$/.test(newOid) ? '' : blobContent(newOid)
+    const newText = newBlob ?? readWorktreeFile(path)
     if (oldText == null || newText == null) return c.json({ error: 'content unavailable' }, 404)
+    // Both sides are addressed by content hash, so this answer can never change
+    // — except for a worktree blob, whose hash git computed without storing it
+    // and whose file can be edited under us. Cache only when both sides are real.
+    if (newBlob != null) c.header('Cache-Control', 'private, max-age=31536000, immutable')
     return c.json({ old: oldText, new: newText })
   })
 
@@ -176,7 +195,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   app.delete('/api/comments/:id', (c) => (store.remove(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404)))
 
   // --- language intelligence ---
-  // TypeScript/JS: in-process language service. Anything else: an LSP server from .review-lods.json.
+  // TypeScript/JS: in-process language service. Anything else: an LSP server from .lods.json.
   interface Provider {
     definition(p: string, l: number, c: number): unknown
     references(p: string, l: number, c: number): unknown
@@ -279,11 +298,11 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     if (['.py', '.pyi'].includes(ext)) {
       return (
         'Python navigation needs pyright, which is not on PATH. ' +
-        'Install it with `npm i -g pyright` or `pip install pyright`, then restart review-lods. ' +
+        'Install it with `npm i -g pyright` or `pip install pyright`, then restart lods. ' +
         'It picks up the virtualenv you have activated, or one in the project.'
       )
     }
-    return `No language server for ${ext} files. Add one under "languages" in .review-lods.json.`
+    return `No language server for ${ext} files. Add one under "languages" in .lods.json.`
   }
 
 /** A one-line summary of what a language server is bound to, for the sidebar. */

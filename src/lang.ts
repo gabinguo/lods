@@ -142,7 +142,7 @@ export class Lang {
  * Repos often have several tsconfigs (app / server / test). Route each file to
  * the first config whose file list contains it; fall back to the first config,
  * which adopts the file with its own settings.
- * `typescript.root` / `typescript.tsconfig` in .review-lods.json point at a package in a monorepo.
+ * `typescript.root` / `typescript.tsconfig` in .lods.json point at a package in a monorepo.
  */
 export class Workspace {
   private langs: Lang[]
@@ -150,7 +150,7 @@ export class Workspace {
   constructor(readonly root: string, opts: { tsconfig?: string[]; repoRoot?: string } = {}) {
     const configs =
       opts.tsconfig ?? readdirSync(root).filter((f) => /^tsconfig.*\.json$/.test(f)).sort((a, b) => (a === 'tsconfig.json' ? -1 : b === 'tsconfig.json' ? 1 : a.localeCompare(b)))
-    if (!configs.length) throw new Error(`no tsconfig*.json in ${root} — set typescript.root / typescript.tsconfig in .review-lods.json`)
+    if (!configs.length) throw new Error(`no tsconfig*.json in ${root} — set typescript.root / typescript.tsconfig in .lods.json`)
     this.langs = configs.map((c) => new Lang(root, isAbsolute(c) ? c : join(root, c), opts.repoRoot ?? root))
   }
 
