@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { writeJson } from './state.js'
 import type { Comment, Patchset } from './types.js'
 
 /**
- * Comments persisted as a JSON file inside .git/ so they survive restarts
- * and never get committed.
+ * Comments persisted as a JSON file outside the repository (see state.ts), so
+ * they survive restarts and can never be committed by accident.
  * ponytail: whole-file rewrite on every change; move to node:sqlite if reviews grow past a few thousand comments.
  */
 export class CommentStore {
@@ -15,8 +15,7 @@ export class CommentStore {
   }
 
   private save() {
-    mkdirSync(dirname(this.file), { recursive: true })
-    writeFileSync(this.file, JSON.stringify(this.comments, null, 2))
+    writeJson(this.file, this.comments)
   }
 
   all = () => this.comments
@@ -100,8 +99,7 @@ export class PatchsetStore {
   add(tree: string, label?: string): Patchset {
     const ps: Patchset = { n: (this.list.at(-1)?.n ?? 0) + 1, tree, at: Date.now(), label }
     this.list.push(ps)
-    mkdirSync(dirname(this.file), { recursive: true })
-    writeFileSync(this.file, JSON.stringify(this.list, null, 2))
+    writeJson(this.file, this.list)
     return ps
   }
 }

@@ -21,6 +21,9 @@ const where = (c: Comment) => (c.startLine ? `lines ${c.startLine}–${c.lineNum
 
 export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
   const [mode, setMode] = useState<'view' | 'edit' | 'reply'>('view')
+  // Delete throws away writing, with no undo, from a row of five buttons. Ask
+  // once — the second click on the same button is the confirmation.
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const resolved = c.status === 'resolved'
   const draft = c.status === 'draft'
   // A settled thread is history: it should not keep taking up the diff. Still
@@ -77,7 +80,14 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
           <button onClick={() => setMode('reply')}>reply</button>
           <button onClick={() => setMode('edit')}>edit</button>
           <button onClick={() => onUpdate(c.id, { status: resolved ? 'open' : 'resolved' })}>{resolved ? 'reopen' : 'resolve'}</button>
-          <button className="danger" onClick={() => onDelete(c.id)}>delete</button>
+          <button
+            className="danger"
+            onClick={() => (confirmDelete ? onDelete(c.id) : setConfirmDelete(true))}
+            onBlur={() => setConfirmDelete(false)}
+            title={confirmDelete ? 'Click again to delete this comment for good' : 'Delete this comment'}
+          >
+            {confirmDelete ? 'delete for good?' : 'delete'}
+          </button>
         </div>
       )}
     </div>

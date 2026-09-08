@@ -1,4 +1,5 @@
 import type { AnnotationSide } from '@pierre/diffs'
+import { LINE_ROW, lineOf } from '../diffDom'
 
 const WORD = /[A-Za-z0-9_$]/
 
@@ -16,7 +17,7 @@ export function tokenAtPoint(hostEl: HTMLElement | null, x: number, y: number): 
   if (!sr) return null
   const el = (sr as unknown as { elementFromPoint(x: number, y: number): Element | null }).elementFromPoint(x, y)
   const span = el?.closest<HTMLElement>('[data-char]')
-  const row = el?.closest<HTMLElement>('[data-line]')
+  const row = el?.closest<HTMLElement>(LINE_ROW)
   if (!span || !row) return null
 
   const text = span.textContent ?? ''
@@ -33,7 +34,7 @@ export function tokenAtPoint(hostEl: HTMLElement | null, x: number, y: number): 
   while (to < text.length - 1 && WORD.test(text[to + 1])) to++
   const type = row.dataset.lineType ?? ''
   return {
-    line: Number(row.dataset.line),
+    line: lineOf(row),
     col,
     symbol: text.slice(from, to + 1),
     side: type.includes('deletion') ? 'deletions' : 'additions',

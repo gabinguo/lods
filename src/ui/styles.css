@@ -16,7 +16,9 @@
   --bg2: light-dark(#f8f8f8, #181818);
   --fg: light-dark(#3b3b3b, #cccccc);
   --dim: light-dark(#616161, #9d9d9d);
-  --faint: light-dark(#767676, #868686);
+  /* These two carry 11px text — section headings and +/- counts — so they are
+     picked to clear 4.5:1 on the side bar, not just on the editor background. */
+  --faint: light-dark(#6e6e6e, #949494);
   --line: light-dark(#e5e5e5, #2b2b2b);
   --line-strong: light-dark(#cecece, #3c3c3c);
   --accent: light-dark(#005fb8, #0078d4);
@@ -26,7 +28,7 @@
   /* VS Code tints the selected row with the accent rather than with grey. */
   --list-active: color-mix(in srgb, var(--accent) 22%, var(--bg2));
   --accent-fg: #ffffff;
-  --add: light-dark(#48985d, #2ea043);
+  --add: light-dark(#1a7f37, #3fb950);
   --del: light-dark(#ad2c2c, #f85149);
   --mod: light-dark(#9a6700, #cca700);
   --shadow: light-dark(0 1px 2px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.5));
@@ -71,7 +73,7 @@ body { margin: 0; font: var(--t-md)/1.45 var(--sans); letter-spacing: -.006em; b
 /* Every number in the chrome is one that changes while you read: line numbers,
    +/- counts, viewed tallies, sha prefixes. Proportional digits make them
    shuffle sideways on each poll. Lock the advance width. */
-.mono, kbd, .delta, .tallies, .badge, .diag-count, .sidebar h3, .ref-loc { font-variant-numeric: tabular-nums; }
+.mono, kbd, .delta, .status-bar, .badge, .diag-count, .sidebar h3, .ref-loc { font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); }
 button { font: inherit; padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg2); color: var(--fg); cursor: pointer;
   transition: background .12s ease, border-color .12s ease, box-shadow .12s ease, transform .06s ease; }
@@ -146,7 +148,6 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
   width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--dim); border-radius: var(--r); }
 .theme-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); border-color: transparent; color: var(--fg); }
 .theme-toggle:active:not(:disabled) { transform: none; }
-.tallies { display: flex; gap: 6px; font-size: var(--t-sm); color: var(--dim); }
 .sidebar section { overflow: auto; }
 .sidebar section.files { flex: 1; }
 .sidebar h3 .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
@@ -350,8 +351,6 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 /* Draft comments: visible only to the reviewer until the review is submitted */
 .thread.draft { border-style: dashed; border-color: var(--mod); }
 .tag.draft-tag { color: var(--mod); }
-.submit-review { width: 100%; margin-top: 6px; background: var(--add); border-color: var(--add); color: #fff; font-weight: 600; }
-.submit-review:hover:not(:disabled) { background: color-mix(in srgb, #000 10%, var(--add)); border-color: var(--add); }
 
 /* Right-click menu on a symbol */
 .symbol-menu {

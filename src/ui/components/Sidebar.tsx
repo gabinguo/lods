@@ -3,7 +3,8 @@ import { useStored } from '../useStored'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
 import { Logo } from './Logo'
-import { ago, type DiffStyle } from '../App'
+import type { DiffStyle } from '../App'
+import { ago } from '../ago'
 import type { ThemeChoice } from './theme'
 
 /** Which panel the side bar is showing. VS Code's activity bar model: one rail

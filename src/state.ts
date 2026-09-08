@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
@@ -39,6 +40,19 @@ export function migrateFromGitDir(gitDir: string, dir: string) {
   }
 }
 
+/**
+ * Write a state file so a crash mid-write cannot leave a half-written one
+ * behind: every save here rewrites the whole file, and a review's comments are
+ * not something to lose to a laptop closing at the wrong moment. Rename within
+ * the same directory is atomic on every platform we run on.
+ */
+export function writeJson(file: string, value: unknown) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(value, null, 2))
+  renameSync(tmp, file)
+}
+
 /** Small JSON file with a default, for state that is a plain value. */
 export class JsonFile<T> {
   constructor(private file: string, private fallback: T) {}
@@ -50,7 +64,7 @@ export class JsonFile<T> {
     }
   }
   write(value: T): T {
-    writeFileSync(this.file, JSON.stringify(value, null, 2))
+    writeJson(this.file, value)
     return value
   }
 }

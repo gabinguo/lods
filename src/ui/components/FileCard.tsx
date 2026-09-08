@@ -10,6 +10,7 @@ import { CommentBox } from './CommentBox'
 import { CommentMenu } from './CommentMenu'
 import { DIFF_CSS, THEME, type CodeTheme, type ThemeChoice } from './theme'
 import { tokenAtPoint } from './tokenAtPoint'
+import { LINE_ROW, lineOf, rowSelector } from '../diffDom'
 
 type Pending = { side: AnnotationSide; lineNumber: number; startLine?: number }
 type Anno = Comment | { pending: Pending } | { diag: Diagnostic }
@@ -65,11 +66,11 @@ function lineAt(hostEl: HTMLElement | null, y: number, side: AnnotationSide): nu
   const sr = hostEl?.querySelector('diffs-container')?.shadowRoot
   if (!sr) return null
   let best: { line: number; distance: number } | null = null
-  for (const row of sr.querySelectorAll<HTMLElement>('[data-line]')) {
+  for (const row of sr.querySelectorAll<HTMLElement>(LINE_ROW)) {
     const type = row.dataset.lineType ?? ''
     // Context lines belong to both sides; changed lines only to their own.
     if (type.startsWith('change') && (type.includes('deletion') ? 'deletions' : 'additions') !== side) continue
-    const n = Number(row.dataset.line)
+    const n = lineOf(row)
     if (!Number.isFinite(n) || n <= 0) continue
     const r = row.getBoundingClientRect()
     if (r.height === 0) continue
@@ -360,7 +361,7 @@ export const FileCard = memo(function FileCard(props: Props) {
               // where the pointer just finished rather than somewhere arbitrary.
               if (!range || range.start === range.end) return setSelBox(null)
               const sr = host.current?.querySelector('diffs-container')?.shadowRoot
-              const row = sr?.querySelector<HTMLElement>(`[data-line="${Math.max(range.start, range.end)}"]`)
+              const row = sr?.querySelector<HTMLElement>(rowSelector(Math.max(range.start, range.end)))
               const r = row?.getBoundingClientRect()
               setSelBox(r ? { x: r.right + 8, y: r.bottom } : null)
             },

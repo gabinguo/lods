@@ -35,6 +35,7 @@ Give the user the URL and stop working. Tell them:
 
 - `⌘`+click a symbol for its definition, `⌥`+click for references
 - `n` / `p` walk the change blocks, `v` marks a file viewed
+- `⌘P` opens a file by name, `⌘⇧P` lists every command
 - Comments are drafts until they press `S` (submit review)
 
 Then wait. When they say they are done, run `/lods-finish`.

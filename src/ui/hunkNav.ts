@@ -1,3 +1,5 @@
+import { LINE_ROW, lineOf } from './diffDom'
+
 export interface Cursor {
   path: string
   side: 'additions' | 'deletions'
@@ -69,10 +71,7 @@ function blocksIn(card: HTMLElement, abs: (el: Element) => number): Block[] {
         at: abs(row),
         el: row,
         side: row.dataset.lineType?.includes('deletion') ? 'deletions' : 'additions',
-        // The renderer writes the number as data-line on one column of a row
-        // and as data-column-number on the other, so reading only the first
-        // anchored every second block — and the comment it opened — to line 0.
-        line: Number(row.dataset.line ?? row.dataset.columnNumber ?? 0),
+        line: lineOf(row),
       })
     }
     prev = row

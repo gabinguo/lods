@@ -14,6 +14,7 @@ import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, revealComment, type Cursor } from './hunkNav'
 import { fileKey, useFullDiffs } from './useFullDiffs'
 import { useStored } from './useStored'
+import { ago } from './ago'
 import { Settings } from './components/Settings'
 import { Thread } from './components/Thread'
 import { Overlay } from './components/Overlay'
@@ -185,13 +186,22 @@ export function App() {
   useEffect(() => resetHunkCursor(document.querySelector<HTMLElement>('.main .scroll')), [filter, patch])
 
   // Poll comments AND metadata: rounds marked by an agent, new commits and
-  // branch changes all happen outside this tab.
+  // branch changes all happen outside this tab. Every /api/meta costs several
+  // git subprocesses, so a backgrounded tab stops asking and catches up the
+  // moment it is looked at again — a review left open all afternoon should not
+  // be running git twenty times a minute behind another window.
   useEffect(() => {
-    const t = setInterval(() => {
+    const refresh = () => {
       loadComments()
       loadMeta()
-    }, 3000)
-    return () => clearInterval(t)
+    }
+    const t = setInterval(() => !document.hidden && refresh(), 3000)
+    const onShow = () => !document.hidden && refresh()
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onShow)
+    }
   }, [loadComments, loadMeta])
 
   const allFiles = useMemo<FileDiffMetadata[]>(() => {
@@ -734,9 +744,4 @@ export function App() {
     />
     </div>
   )
-}
-
-export const ago = (t: number) => {
-  const m = Math.round((Date.now() - t) / 60000)
-  return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
 }

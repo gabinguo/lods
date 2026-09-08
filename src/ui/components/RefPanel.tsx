@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { File } from '@pierre/diffs/react'
 import { lang } from '../api'
+import { rowSelector } from '../diffDom'
 import { tokenAtPoint } from './tokenAtPoint'
 import type { RefTarget } from '../useSymbols'
 import { DIFF_CSS, THEME, type CodeTheme, type ThemeChoice } from './theme'
@@ -72,7 +73,7 @@ export function RefPanel({ target, depth, themeType, codeTheme, onBack, onClose,
       // Vertical-only: scrollIntoView also nudges the code horizontally and clips the left edge.
       const box = document.querySelector<HTMLElement>('.ref-panel .ref-file')
       const host = box?.querySelector('diffs-container')
-      const row = host?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${loc.line}"], [data-line-number="${loc.line}"]`)
+      const row = host?.shadowRoot?.querySelector<HTMLElement>(rowSelector(loc.line))
       if (box && row) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2
     }, 50)
     return () => window.clearTimeout(t)

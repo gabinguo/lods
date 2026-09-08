@@ -45,7 +45,8 @@ curl -s -X PATCH http://localhost:4747/api/comments/<id> \
   -d '{"status": "resolved"}'
 ```
 
-The reviewer's browser updates within a few seconds, so they can watch progress.
+The reviewer's browser picks this up within a few seconds while the tab is
+in front of them, so they can watch progress as you work.
 
 ## 4. Close the loop
 
