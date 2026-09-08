@@ -183,6 +183,19 @@ assert.equal(clearState(realRepo).length, 1, 'clearing forgets exactly one repos
 assert.equal(listState().filter((r) => r.repoRoot === realRepo).length, 0, 'and it is gone afterwards')
 assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request('/api/viewed')).json(), {}, 'a cleared review starts empty')
 
+// --- rounds are readable over HTTP, as the API reference says ---
+assert.equal((await app.request('/api/patchsets')).status, 200, 'GET /api/patchsets answers')
+assert.ok(Array.isArray(await (await app.request('/api/patchsets')).json()), 'and it is the list of rounds')
+
+// --- the renderer writes a row's line number under either of two attributes ---
+// Reading only data-line anchored comments to line 0 and cost ⌘+click its
+// precision on half the rows; both walkers go through this one reader.
+const { lineOf } = await import('./src/ui/diffDom.js')
+const row = (dataset: Record<string, string>) => ({ dataset }) as unknown as HTMLElement
+assert.equal(lineOf(row({ line: '42' })), 42, 'data-line is read')
+assert.equal(lineOf(row({ columnNumber: '42' })), 42, 'data-column-number is read too')
+assert.equal(lineOf(row({})), 0, 'a row with neither reports 0, not NaN')
+
 // --- commit listing ---
 assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
 

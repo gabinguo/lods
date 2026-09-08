@@ -8,6 +8,8 @@ interface Props {
   viewed: Set<string>
   comments: Comment[]
   draftsTotal: number
+  /** the server stopped answering — the review on screen is a snapshot */
+  offline: boolean
   onView: (v: View) => void
   onSubmitReview: () => void
   onHelp: () => void
@@ -33,6 +35,11 @@ export function StatusBar(p: Props) {
         {p.meta.branch}
       </button>
       {p.meta.base && <span className="mono dim">{p.meta.base} → worktree</span>}
+      {p.offline && (
+        <span className="sb-offline" role="status" title="The lods server is not answering. Nothing you write can be saved until it is back.">
+          server not answering
+        </span>
+      )}
       <span className="sb-gap" />
       <span className="mono" title="lines added and removed in this view">
         <span className="add">+{add}</span> <span className="del">−{del}</span>

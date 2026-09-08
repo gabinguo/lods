@@ -115,6 +115,8 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json({ patch })
   })
 
+  app.get('/api/patchsets', (c) => c.json(patchsets.all()))
+
   // "Mark reviewed": remember the worktree as it is now, as a new review round.
   app.post('/api/patchsets', async (c) => {
     const { label } = await c.req.json<{ label?: string }>().catch(() => ({ label: undefined }))

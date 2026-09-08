@@ -75,7 +75,8 @@ it, but opening it again to check something leaves it viewed.
 The window is laid out the way your editor is: an activity bar on the far left
 switching the side panel between **Explorer**, **Rounds** and **Comments**, and
 a status strip along the bottom carrying the branch, the `+/−` tally, viewed
-progress and the drafts you have not submitted. Colours, corners and type come
+progress, the drafts you have not submitted, and a warning if the server stops
+answering — a tab whose server was stopped should not look alive. Colours, corners and type come
 from VS Code's own Light Modern and Dark Modern themes, and the code area
 defaults to Light+ / Dark+ — pick any other syntax theme in settings (`,`).
 
@@ -101,7 +102,7 @@ of the panel you are already in.
 | `,` | settings |
 | `⌘B` | show / hide the side bar |
 | `⌘P` | go to file |
-| `⌘⇧P` | command palette |
+| `⌘⇧P` / `F1` | command palette |
 | `?` | help |
 | `⌘`+click | go to definition, or references when already on it |
 | `⌥`+click | find references |
@@ -123,7 +124,7 @@ apart from the call sites.
 ## Change vs Reference
 
 The centre column is the **change** (the MR): the diff you are reviewing,
-commentable. The right-hand **Reference** panel (purple stripe, `REFERENCE`
+commentable. The right-hand **Reference** panel (teal stripe, `REFERENCE`
 badge) is read-only code you navigated to for context. It is never part of the
 change and cannot be commented on. ⌘+click inside the Reference panel keeps
 navigating; `⌫` walks back.
@@ -138,8 +139,8 @@ are always available and unaffected by this setting.
 
 ## Settings
 
-Everything the reviewer can change lives behind the gear in the sidebar, or
-`,`. Appearance, syntax colours, the review base, the collapse threshold and
+Everything the reviewer can change lives behind the gear at the foot of the
+activity bar, or `,`. Appearance, syntax colours, the review base, the collapse threshold and
 type errors are all there.
 
 Two kinds of setting sit in that panel and it says which is which. Appearance
@@ -152,8 +153,9 @@ Syntax colours are chosen per appearance mode, the way an editor does it: one
 theme for light, one for dark, from the 63 that ship with the renderer —
 Dark+, Monokai, Dracula, One Dark Pro, Nord, Tokyo Night, Solarized, Gruvbox,
 Catppuccin and the rest. They load on demand, so the choice costs nothing until
-you make it. The default pair is GitHub's high-contrast build, which is the
-only one guaranteed to clear 4.5:1 on a tinted diff row.
+you make it. The default pair is VS Code's own Light+ and Dark+, so the code
+reads the way it does in the editor; the GitHub High Contrast pair is there for
+a long session, being the one built to clear 4.5:1 on a tinted diff row.
 
 ## Dependency environment (`.lods.json`)
 
@@ -275,7 +277,7 @@ POST   /api/comments/:id/replies    {body, author?}
 DELETE /api/comments/:id
 PUT    /api/base                    {base}           change what is reviewed
 POST   /api/review/submit           → {published}     publish every draft
-GET    /api/patchsets                                (rounds are in /api/meta)
+GET    /api/patchsets               → [{n, tree, at, label?}]
 POST   /api/patchsets               {label?}        mark a review round
 GET    /api/export.md
 

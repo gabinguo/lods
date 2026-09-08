@@ -132,6 +132,9 @@ export function App() {
   const [help, setHelp] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The server is a process in someone's terminal; Ctrl-C there must not leave
+  // a tab that looks live. Polls stay silent about a blip, the strip says so.
+  const [offline, setOffline] = useState(false)
   const cursor = useRef<Cursor | null>(null)
   const [commentAt, setCommentAt] = useState<{ at: Cursor; nonce: number } | null>(null)
   const sym = useSymbols()
@@ -154,9 +157,11 @@ export function App() {
           everLoaded.current = true
           setMeta(unchanged(m))
           setError(null)
+          setOffline(false)
         })
         .catch((e) => {
           if (!everLoaded.current) setError(String(e))
+          else setOffline(true)
         }),
     [],
   )
@@ -195,7 +200,13 @@ export function App() {
       loadComments()
       loadMeta()
     }
-    const t = setInterval(() => !document.hidden && refresh(), 3000)
+    // Hidden does not mean asleep: some embedders report a tab hidden for its
+    // whole life, and a review that silently stops updating is worse than the
+    // git subprocesses it saves. Behind another window it drops to every 30s.
+    let ticks = 0
+    const t = setInterval(() => {
+      if (!document.hidden || ++ticks % 10 === 0) refresh()
+    }, 3000)
     const onShow = () => !document.hidden && refresh()
     document.addEventListener('visibilitychange', onShow)
     return () => {
@@ -725,7 +736,7 @@ export function App() {
             <tr><td><kbd>⌫</kbd> / <kbd>Esc</kbd></td><td>back / close Reference panel</td></tr>
             <tr><td><kbd>⌘B</kbd></td><td>show / hide the side bar</td></tr>
             <tr><td><kbd>⌘P</kbd></td><td>go to file</td></tr>
-            <tr><td><kbd>⌘⇧P</kbd></td><td>command palette</td></tr>
+            <tr><td><kbd>⌘⇧P</kbd> / <kbd>F1</kbd></td><td>command palette</td></tr>
             <tr><td><kbd>?</kbd></td><td>this help</td></tr>
           </tbody>
         </table>
@@ -738,6 +749,7 @@ export function App() {
       viewed={viewed}
       comments={visible}
       draftsTotal={draftsTotal}
+      offline={offline}
       onView={setSideView}
       onSubmitReview={submitReview}
       onHelp={() => setHelp(true)}

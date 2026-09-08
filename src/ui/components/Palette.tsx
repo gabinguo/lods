@@ -45,11 +45,13 @@ export function Palette(p: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
-      const k = e.key.toLowerCase()
-      if (k !== 'p') return
+      // F1 is the way in that no browser claims for itself: ⌘⇧P opens a private
+      // window in Firefox and never reaches the page.
+      const commands = e.key === 'F1'
+      const quickOpen = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'p'
+      if (!commands && !quickOpen) return
       e.preventDefault()
-      setQ(e.shiftKey ? '>' : '')
+      setQ(commands || e.shiftKey ? '>' : '')
       setSel(0)
       setOpen(true)
     }
