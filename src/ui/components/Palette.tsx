@@ -1,29 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Overlay } from './Overlay'
+import { score } from '../fuzzy'
 
 export interface Command {
   id: string
   label: string
   hint?: string
   run: () => void
-}
-
-/** Subsequence match, the way an editor's quick-open behaves: "sbcm" finds
- *  "sidebar/Comment.tsx". Returns -1 when the letters are not all there, and
- *  otherwise how tight the run was, so exact prefixes sort first. */
-function score(text: string, q: string): number {
-  if (!q) return 0
-  const lower = text.toLowerCase()
-  let at = -1
-  let gaps = 0
-  for (const ch of q.toLowerCase()) {
-    const next = lower.indexOf(ch, at + 1)
-    if (next === -1) return -1
-    if (at >= 0) gaps += next - at - 1
-    at = next
-  }
-  // A hit late in a long path is worth less than the same hit in the basename.
-  return gaps + lower.indexOf(q[0].toLowerCase()) * 0.1
 }
 
 interface Props {
@@ -41,7 +24,6 @@ export function Palette(p: Props) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
-  const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,8 +72,12 @@ export function Palette(p: Props) {
     <Overlay open={open} onClose={() => setOpen(false)} label="Quick open" className="palette">
       <div className="pal-panel" onClick={(e) => e.stopPropagation()}>
         <input
-          ref={input}
           autoFocus
+          role="combobox"
+          aria-expanded
+          aria-controls="pal-list"
+          aria-autocomplete="list"
+          aria-activedescendant={rows[sel] ? `pal-row-${sel}` : undefined}
           value={q}
           placeholder="Go to file — type &gt; for commands"
           aria-label="Go to file, or > for commands"
@@ -105,10 +91,13 @@ export function Palette(p: Props) {
             else if (e.key === 'Enter') (e.preventDefault(), pick(sel))
           }}
         />
-        <ul>
+        <ul id="pal-list" role="listbox" aria-label={cmdMode ? 'Commands' : 'Files in this review'}>
           {rows.map((r, i) => (
             <li
               key={r.key}
+              id={`pal-row-${i}`}
+              role="option"
+              aria-selected={i === sel}
               className={i === sel ? 'active' : ''}
               onMouseEnter={() => setSel(i)}
               onClick={() => pick(i)}
@@ -117,7 +106,7 @@ export function Palette(p: Props) {
               {r.hint && <span className="dim mono">{r.hint}</span>}
             </li>
           ))}
-          {rows.length === 0 && <li className="dim">No matching {cmdMode ? 'command' : 'file'}</li>}
+          {rows.length === 0 && <li className="dim" role="presentation">No matching {cmdMode ? 'command' : 'file'}</li>}
         </ul>
       </div>
     </Overlay>

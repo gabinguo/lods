@@ -183,6 +183,12 @@ assert.equal(clearState(realRepo).length, 1, 'clearing forgets exactly one repos
 assert.equal(listState().filter((r) => r.repoRoot === realRepo).length, 0, 'and it is gone afterwards')
 assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request('/api/viewed')).json(), {}, 'a cleared review starts empty')
 
+// --- quick open matches the way an editor's does: letters in order, not a substring ---
+const { score } = await import('./src/ui/fuzzy.js')
+assert.ok(score('sidebar/Comment.tsx', 'sbcm') >= 0, 'initials scattered through a path still match')
+assert.equal(score('sidebar/Comment.tsx', 'xyz'), -1, 'letters that are not all there do not match')
+assert.ok(score('App.tsx', 'app') < score('src/wrapper.tsx', 'app'), 'a hit at the start ranks first')
+
 // --- rounds are readable over HTTP, as the API reference says ---
 assert.equal((await app.request('/api/patchsets')).status, 200, 'GET /api/patchsets answers')
 assert.ok(Array.isArray(await (await app.request('/api/patchsets')).json()), 'and it is the list of rounds')
