@@ -3,8 +3,10 @@ import { useStored } from '../useStored'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
 import { Logo } from './Logo'
+import { FileIcon } from '../fileIcon'
 import type { DiffStyle } from '../App'
 import { ago } from '../ago'
+import { diffStat } from '../diffStat'
 import type { ThemeChoice } from './theme'
 
 /** Which panel the side bar is showing. VS Code's activity bar model: one rail
@@ -20,6 +22,8 @@ interface Props {
   totalFiles: number
   active: string | null
   viewed: Set<string>
+  /** viewed once, then changed — listed as unviewed, but said out loud */
+  changedSinceViewed: Set<string>
   comments: Comment[]
   /** Every comment on the repository, including ones this view cannot render. */
   allComments: Comment[]
@@ -34,12 +38,14 @@ interface Props {
   onTheme: (t: ThemeChoice) => void
   allFolded: boolean
   onFoldAll: () => void
-  onExport: () => void
   onMarkReviewed: () => void
   onSubmitReview: () => void
   onBase: (base: string | null) => void
   filter: string
   onFilter: (f: string) => void
+  /** set while the review scope leaves files out */
+  scope: { shown: number; of: number } | null
+  onScope: () => void
   onSettings: () => void
   view: View
   onView: (v: View) => void
@@ -155,11 +161,8 @@ function group(files: FileDiffMetadata[]): Node[] {
   return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dir, files]) => ({ dir, files }))
 }
 
-const counts = (f: FileDiffMetadata) =>
-  f.hunks.reduce((a, h) => ({ add: a.add + h.additionCount, del: a.del + h.deletionCount }), { add: 0, del: 0 })
-
 export function Sidebar(p: Props) {
-  const { meta, commit, files, viewed, comments, active, view } = p
+  const { meta, commit, files, viewed, changedSinceViewed, comments, active, view } = p
   const [pickBase, setPickBase] = useState(false)
   const [shut, setShut] = useState<Set<string>>(new Set())
   // Which of them this view can actually put on a row, so the list can say so
@@ -168,6 +171,7 @@ export function Sidebar(p: Props) {
   const nodes = useMemo(() => group(files), [files])
   // Only files in the current view can be viewed, so the denominator is honest.
   const viewedHere = files.filter((f) => viewed.has(f.name)).length
+  const changedHere = files.filter((f) => changedSinceViewed.has(f.name)).length
   const rounds = meta.patchsets
 
   return (
@@ -186,12 +190,12 @@ export function Sidebar(p: Props) {
     {p.sideOpen && (
     <aside className="sidebar">
       <header>
+        {/* Logo and repo name are the title of the page; the branch and its base
+            are the status bar's line, and printing them twice cost the header a
+            row it now gives to the layout switch. */}
         <div className="repo">
           <Logo />
           <strong title={meta.repoName}>{meta.repoName}</strong>
-          <span className="dim branch" title={meta.branch}>{meta.branch}</span>
-        </div>
-        <div className="row">
           {/* Both options on screen, the current one lit: a lone toggle labelled with
               its own state cannot say whether that state is what you have or what you get. */}
           <div className="segmented" role="group" aria-label="diff layout">
@@ -207,7 +211,6 @@ export function Sidebar(p: Props) {
               </button>
             ))}
           </div>
-          <button onClick={p.onExport} title="Copy every comment as markdown  (e)">copy comments</button>
         </div>
         {p.draftsTotal > p.draftsHere && (
           <p className="panel-empty dim">{p.draftsTotal - p.draftsHere} draft comment(s) sit in other views.</p>
@@ -338,7 +341,14 @@ export function Sidebar(p: Props) {
       {view === 'files' && (
       <section className="files">
         <h3 className="files-head">
-          <span>Files <span className="dim">{viewedHere} of {files.length} viewed</span></span>
+          <span>
+            Files <span className="dim">{viewedHere} of {files.length} viewed</span>
+            {changedHere > 0 && (
+              <span className="dim changed-note" title="Viewed earlier, changed since — read them again">
+                {' · '}{changedHere} changed
+              </span>
+            )}
+          </span>
           <button className="mini" onClick={p.onFoldAll} title={`${p.allFolded ? 'Expand' : 'Collapse'} every file  (a)`}>{p.allFolded ? 'expand all' : 'collapse all'}</button>
         </h3>
         <div className="filter-row">
@@ -350,6 +360,13 @@ export function Sidebar(p: Props) {
             onChange={(e) => p.onFilter(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.blur(), p.onFilter(''))}
           />
+          <button
+            className={`mini${p.scope ? ' scope-on' : ''}`}
+            onClick={p.onScope}
+            title="Choose which folders are in the review  ( o )"
+          >
+            {p.scope ? `scope ${p.scope.shown}/${p.scope.of}` : 'scope'}
+          </button>
           {p.filter && (
             <button className="mini" onClick={() => p.onFilter('')} title="clear filter">
               {files.length}/{p.totalFiles} ✕
@@ -382,11 +399,11 @@ export function Sidebar(p: Props) {
               {node.files.map((f) => {
                 const own = comments.filter((c) => c.filePath === f.name)
                 const n = own.length
-                const { add, del } = counts(f)
+                const { add, del } = diffStat(f)
                 return (
                   <li
                     key={f.name}
-                    className={`${f.name === active ? 'active' : ''} ${viewed.has(f.name) ? 'viewed' : ''}`}
+                    className={`${f.name === active ? 'active' : ''} ${viewed.has(f.name) ? 'viewed' : ''} ${changedSinceViewed.has(f.name) ? 'changed-since' : ''}`}
                     onClick={() => p.onFile(f.name)}
                     onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onFile(f.name))}
                     tabIndex={0}
@@ -394,7 +411,11 @@ export function Sidebar(p: Props) {
                     aria-current={f.name === active ? 'true' : undefined}
                     title={f.name}
                   >
+                    <FileIcon path={f.name} />
                     <span className="name">{node.dir ? f.name.slice(node.dir.length + 1) : f.name}</span>
+                    {changedSinceViewed.has(f.name) && (
+                      <span className="restale" title="You viewed this file, then it changed. It needs another read." aria-label="changed since you viewed it">●</span>
+                    )}
                     <span className={`type type-${f.type}`} title={f.type}>{f.type[0].toUpperCase()}</span>
                     {n > 0 && (
                       <button

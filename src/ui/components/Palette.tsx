@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Overlay } from './Overlay'
 import { score } from '../fuzzy'
+import { FileIcon } from '../fileIcon'
 
 export interface Command {
   id: string
@@ -46,11 +47,12 @@ export function Palette(p: Props) {
 
   const rows = useMemo(() => {
     const items = cmdMode
-      ? p.commands.map((c) => ({ key: c.id, label: c.label, hint: c.hint, run: c.run }))
+      ? p.commands.map((c) => ({ key: c.id, label: c.label, hint: c.hint, path: undefined, run: c.run }))
       : p.files.map((f) => ({
           key: f,
           label: f.split('/').pop()!,
           hint: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : undefined,
+          path: f,
           run: () => p.onFile(f),
         }))
     return items
@@ -102,6 +104,7 @@ export function Palette(p: Props) {
               onMouseEnter={() => setSel(i)}
               onClick={() => pick(i)}
             >
+              {r.path && <FileIcon path={r.path} />}
               <span className="name">{r.label}</span>
               {r.hint && <span className="dim mono">{r.hint}</span>}
             </li>

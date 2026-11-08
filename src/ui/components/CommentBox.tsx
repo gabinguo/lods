@@ -27,7 +27,10 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
         placeholder={placeholder}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+            e.preventDefault()
+            submit()
+          }
           if (e.key === 'Escape') onCancel()
         }}
       />

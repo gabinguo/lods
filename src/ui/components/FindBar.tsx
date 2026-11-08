@@ -1,0 +1,131 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { FileDiffMetadata } from '@pierre/diffs'
+import { paintHits, revealHit, searchFile } from '../find'
+
+export const FIND_HIGHLIGHT = 'lods-find'
+export const FIND_CURRENT = 'lods-find-current'
+
+// not in this TypeScript's DOM lib yet
+declare const Highlight: new (...ranges: Range[]) => object
+const highlights = () => (CSS as unknown as { highlights?: Map<string, object> }).highlights
+
+interface Props {
+  file: FileDiffMetadata
+  /** what was selected when Cmd+F was pressed; a new nonce re-seeds the box */
+  seed: { text: string; nonce: number }
+  /** unfold the card, so the match has a row to land on */
+  onOpen: (path: string) => void
+  onClose: () => void
+}
+
+/** VS Code's find widget, for the one file it was opened on. */
+export function FindBar({ file, seed, onOpen, onClose }: Props) {
+  const [term, setTerm] = useState(seed.text)
+  const [matchCase, setMatchCase] = useState(false)
+  const [index, setIndex] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (seed.text) setTerm(seed.text)
+    input.current?.focus()
+    input.current?.select()
+  }, [seed.nonce, seed.text])
+
+  const hits = useMemo(() => searchFile(file, term, matchCase), [file, term, matchCase])
+  // typing narrows the list; keep the cursor in range rather than restarting at the top
+  const at = hits.length ? Math.min(index, hits.length - 1) : -1
+  const current = at >= 0 ? hits[at] : null
+
+  const card = () => document.getElementById(`file-${file.name}`)
+  const scroller = () => document.querySelector<HTMLElement>('.main .scroll')
+
+  // paint on every change and whenever the renderer paints new rows under a scroll
+  const paintNow = useRef<() => Range | undefined>(() => undefined)
+  useEffect(() => {
+    const hl = highlights()
+    if (!hl) return
+    const paint = () => {
+      const { all, now } = paintHits(card(), term, matchCase, current)
+      hl.set(FIND_HIGHLIGHT, new Highlight(...all))
+      hl.set(FIND_CURRENT, new Highlight(...now))
+      return now[0]
+    }
+    paintNow.current = paint
+    paint()
+    let frame = 0
+    let timer = 0
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      frame = requestAnimationFrame(paint)
+      // the renderer fills in rows a beat after the scroll that exposed them
+      timer = window.setTimeout(paint, 150)
+    }
+    const el = scroller()
+    el?.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      el?.removeEventListener('scroll', onScroll)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file.name, term, matchCase, current?.side, current?.line, current?.nth])
+
+  useEffect(() => () => {
+    highlights()?.delete(FIND_HIGHLIGHT)
+    highlights()?.delete(FIND_CURRENT)
+  }, [])
+
+  // follow the current match, like an editor does while you type
+  useEffect(() => {
+    const c = card()
+    const s = scroller()
+    if (!current || !c || !s) return
+    if (c.matches('.is-folded, .is-collapsed')) onOpen(file.name)
+    // a beat for an unfolded card to lay out its rows first
+    const t = setTimeout(() => revealHit(card() ?? c, current, s, () => {
+      // a long line scrolls sideways inside its column: bring the word itself into view
+      const r = paintNow.current()
+      const code = r?.startContainer.parentElement?.closest<HTMLElement>('[data-code]')
+      if (!r || !code) return
+      const box = r.getBoundingClientRect()
+      const view = code.getBoundingClientRect()
+      if (box.left < view.left || box.right > view.right) code.scrollLeft += box.left - view.left - view.width / 3
+    }), 30)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file.name, current?.side, current?.line, current?.nth])
+
+  const step = (d: 1 | -1) => hits.length && setIndex((at + d + hits.length) % hits.length)
+
+  return (
+    <div className="find" role="search" aria-label={`Find in ${file.name}`}>
+      <input
+        ref={input}
+        value={term}
+        placeholder="Find"
+        aria-label="Find in file"
+        spellCheck={false}
+        onChange={(e) => setTerm(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
+          else if (e.key === 'Escape') { e.preventDefault(); onClose() }
+          else if (e.key === 'c' && e.altKey) { e.preventDefault(); setMatchCase((m) => !m) }
+        }}
+      />
+      <button
+        className={`find-opt${matchCase ? ' on' : ''}`}
+        aria-pressed={matchCase}
+        title="Match case  (alt+c)"
+        onClick={() => setMatchCase((m) => !m)}
+      >Aa</button>
+      <span className="find-count" aria-live="polite">
+        {!term ? '' : hits.length ? `${at + 1} of ${hits.length}` : 'No results'}
+      </span>
+      <button className="mini" title="Previous match  (shift+enter)" aria-label="Previous match" disabled={!hits.length} onClick={() => step(-1)}>↑</button>
+      <button className="mini" title="Next match  (enter)" aria-label="Next match" disabled={!hits.length} onClick={() => step(1)}>↓</button>
+      <span className="find-file mono" title={file.name}>{file.name.split('/').pop()}</span>
+      <button className="mini" title="Close  (escape)" aria-label="Close find" onClick={onClose}>✕</button>
+    </div>
+  )
+}

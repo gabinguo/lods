@@ -117,7 +117,31 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 
 /* ---- Status bar ---- */
 .status-bar { flex: none; height: 22px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2);
-  background: var(--status-bg); color: var(--accent-fg); font-size: var(--t-xs); }
+  background: var(--status-bg); color: var(--accent-fg); font-size: var(--t-xs);
+  position: relative; overflow: hidden; }
+/* How far through the files you are, drawn as the top edge of the strip rather
+   than as another widget competing for the row. 2px: present at a glance,
+   invisible until you look for it. */
+.sb-progress { position: absolute; inset: 0 0 auto 0; height: 2px; background: rgba(255,255,255,.14); pointer-events: none; }
+.sb-progress i { display: block; height: 100%; transform-origin: left; transform: scaleX(0);
+  background: var(--accent-fg); opacity: .75; transition: transform .45s cubic-bezier(.2,.8,.2,1), background-color .3s, opacity .3s; }
+.status-bar .sb-viewed { gap: 5px; }
+.status-bar .sb-tick { animation: tick-in .32s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes tick-in { from { transform: scale(.4); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+/* Every file viewed. The line goes green and one band of light crosses the
+   strip — once, half a second, no repeat. Enough to notice, not enough to sit
+   through again on the next render. */
+/* Not var(--add): the strip is dark blue in both themes, and the light theme's
+   green (#1a7f37) is darker than the blue it sits on. One lifted green reads
+   on both. */
+.status-bar.all-viewed .sb-progress i { background: #4ade80; opacity: 1; }
+.status-bar.all-viewed .sb-viewed { font-weight: 600; }
+.status-bar.all-viewed::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 38%, rgba(255,255,255,.28) 50%, transparent 62%);
+  transform: translateX(-100%); animation: sb-sweep .85s .1s cubic-bezier(.3,0,.2,1) both;
+}
+@keyframes sb-sweep { to { transform: translateX(100%) } }
 .status-bar .sb-gap { flex: 1; }
 .status-bar .dim, .status-bar .add, .status-bar .del { color: inherit; opacity: .85; }
 .status-bar button { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 var(--s1);
@@ -131,16 +155,16 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .status-bar .sb-offline { padding: 0 var(--s2); background: var(--del); color: #fff; font-weight: 600; }
 .sidebar { width: 300px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
 .sidebar header { padding: 12px; position: relative; z-index: 2; box-shadow: var(--shadow); padding-block: 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-.repo { display: flex; gap: var(--s2); align-items: baseline; min-width: 0; }
-/* Repo and branch are an identity line, not a paragraph: one line, ellipsised.
-   Wrapping pushed the branch under the name and doubled the header height. */
-.repo strong { letter-spacing: -.012em; font-size: var(--t-lg); flex: 0 1 auto; min-width: 0;
+.repo { display: flex; gap: var(--s2); align-items: center; min-width: 0; }
+/* Title and layout switch share one line: the name takes what it needs and
+   ellipsises, the switch is pinned to the far edge whatever the name's length. */
+.repo strong { letter-spacing: -.012em; font-size: var(--t-lg); flex: 0 1 auto; min-width: 3ch;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.repo .branch { flex: 1 1 0; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--mono); font-size: var(--t-sm); }
-.repo .logo { flex: none; align-self: center; }
+.repo .logo { flex: none; }
+.repo .segmented { flex: none; margin-left: auto; }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--bg); }
 .segmented button { border: 0; border-radius: 0; background: none; color: var(--dim); padding: 2px 10px; }
+.repo .segmented button { font-size: var(--t-sm); padding: 1px var(--s2); }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button:hover:not(.on) { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
 .segmented button.on { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); color: var(--fg); font-weight: 550; box-shadow: var(--shadow); }
@@ -176,6 +200,14 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .chev { flex: none; transform: rotate(90deg); transition: transform .12s ease; }
 .chev.shut { transform: none; }
 .dirgroup li { padding-left: var(--s5); }
+/* Seti's glyph slot: hard left of the name, one fixed box wide so the names of
+   a folder's files still line up whether the monogram is "C" or "TS". */
+.ficon { flex: none; align-self: center; width: 15px; text-align: center;
+  font: 600 9px/1 var(--mono); letter-spacing: -.03em; }
+/* The highlighted quick-open row is filled with the accent blue, which a blue
+   TypeScript monogram disappears into. */
+.pal-panel li.active .ficon { color: var(--accent-fg) !important; }
+.file-title { display: inline-flex; align-items: center; gap: var(--s1); }
 /* The git status letter sits where VS Code puts its decorations: hard right,
    after the name, coloured by what happened to the file. */
 .sidebar li .type { margin-left: auto; }
@@ -193,6 +225,10 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .sidebar li.active { background: var(--list-active); color: var(--fg); font-weight: 550; }
 .sidebar li.active .dim, .sidebar li.active .name { color: var(--fg); }
 .sidebar li.viewed .name { color: var(--dim); text-decoration: line-through; }
+/* Viewed once, changed since. The dot is the only mark: the row is honestly
+   unviewed, and striking it through again would say the opposite. */
+.sidebar li.changed-since .restale { color: var(--mod); font-size: 8px; line-height: 1; flex: none; }
+.files-head .changed-note { color: var(--mod); }
 .sidebar li .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .sidebar footer { padding: 8px 12px; border-top: 1px solid var(--line); }
 .type { font-weight: 700; font-size: var(--t-xs); width: 12px; }
@@ -207,9 +243,20 @@ button.badge { border: 0; cursor: pointer; font-family: inherit; line-height: 1.
 button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .badge { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-radius: var(--r-full); padding: 0 6px; font-size: var(--t-xs); font-weight: 600; }
 
-.main { flex: 1; min-width: 0; }
+.main { flex: 1; min-width: 0; position: relative; }
+/* the overview ruler: one strip for the file being read, beside the scrollbar */
+.ruler { position: absolute; top: 0; bottom: 0; width: 12px; z-index: 5; cursor: pointer;
+  background: color-mix(in srgb, var(--fg) 4%, transparent); border-left: 1px solid var(--line); }
+.ruler-view { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--fg) 14%, transparent); }
+.ruler-mark { position: absolute; pointer-events: none; }
+.ruler-mark.add { left: 0; width: 4px; background: var(--add); }
+.ruler-mark.del { left: 0; width: 4px; background: var(--del); }
+.ruler-mark.match { left: 4px; right: 0; background: light-dark(#5a9cf5, #7cb8ff); min-height: 2px; }
+.ruler-mark.comment { left: 4px; right: 0; background: var(--mod); }
+.ruler-mark.warning { right: 0; width: 4px; background: var(--mod); }
+.ruler-mark.error { right: 0; width: 4px; background: var(--del); }
 .scroll { height: 100%; overflow: auto; }
-.content { padding: 12px; }
+.content { padding: 12px 18px 12px 12px; }
 /* clip, not hidden: overflow:hidden would make each card its own scroll
    container and the renderer's sticky header would stick to nothing. */
 /* No :hover styling on the card itself. The whole card is a scroll-sized target,
@@ -335,6 +382,10 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 .ref-err pre { color: var(--fg); }
 
 /* Type check results */
+/* Why this file's tick went away, on the file itself — an empty checkbox alone
+   reads as "never opened this", which is a different thing to be told. */
+.changed-since { font-size: var(--t-xs); padding: 0 var(--s1); border-radius: var(--r-full); white-space: nowrap;
+  color: var(--mod); background: color-mix(in srgb, var(--mod) 16%, transparent); }
 .diag-count { font-size: var(--t-xs); padding: 0 var(--s1); border-radius: var(--r-full); color: #fff; background: var(--del); }
 .diag-count.warn { background: var(--mod); }
 .diag { margin: 4px 12px; padding: 6px 8px; border-left: 3px solid var(--del); background: color-mix(in srgb, var(--del) 10%, var(--bg)); font-family: var(--sans); white-space: pre-wrap; }
@@ -435,6 +486,17 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
   font-size: var(--t-sm); color: var(--dim); }
 .orphan .thread { margin: 0; }
 
+/* ---- Find in file: VS Code's widget, pinned to the top right of the diff ---- */
+.find { position: absolute; top: var(--s2); right: calc(12px + var(--s4)); z-index: 20; display: flex; align-items: center; gap: var(--s1);
+  padding: var(--s1) var(--s2); background: var(--bg2); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: var(--shadow-lg); }
+.find input { width: 220px; font: inherit; font-size: var(--t-sm); padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--bg); color: var(--fg); }
+.find input:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.find-opt { font: inherit; font-size: var(--t-sm); padding: 0 var(--s1); border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--dim); cursor: pointer; }
+.find-opt.on { color: var(--fg); border-color: var(--accent); background: var(--hl); }
+.find-count { min-width: 6.5em; font-size: var(--t-sm); color: var(--dim); white-space: nowrap; }
+.find-file { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: var(--dim); }
+
 /* ---- Quick open / command palette: VS Code's drops from the top edge ---- */
 /* margin:0 because a <dialog> centres itself with margin:auto, which would
    drop the panel into the middle of the window rather than under the title bar. */
@@ -452,3 +514,31 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 /* VS Code fills the highlighted row with the accent rather than a grey. */
 .pal-panel li.active { background: var(--accent); color: var(--accent-fg); }
 .pal-panel li.active .dim { color: var(--accent-fg); opacity: .8; }
+
+/* Review scope: every folder in the diff, checked in or out at once. */
+.scope { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--s4); }
+.scope-panel { display: flex; flex-direction: column; width: min(560px, 92vw); max-height: 84vh;
+  padding: var(--s4); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
+.scope-head { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s3); }
+.scope-head .mini { margin-left: auto; }
+.scope-panel .set-note { margin: 0 0 var(--s3); }
+.scope-tree { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1); }
+.scope-tree ul { list-style: none; margin: 0; padding: 0 0 0 var(--s4); }
+.scope-tree > ul { padding-left: 0; }
+.scope-row { display: flex; align-items: center; gap: var(--s1); min-height: 24px; }
+.scope-row label, label.scope-row { display: flex; align-items: center; gap: var(--s2); flex: 1; min-width: 0; cursor: pointer;
+  padding: 1px var(--s1); border-radius: var(--r-sm); }
+.scope-row label:hover, label.scope-row:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.scope-row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
+.scope-row .dim { margin-left: auto; font-size: var(--t-xs); }
+.scope-twisty { flex: none; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--dim); display: grid; place-items: center; }
+.scope-twisty:hover:not(:disabled) { background: none; color: var(--fg); }
+.scope-file { margin-left: 22px; }
+.scope-all { font-weight: 550; }
+.hidden-by-pattern .mono { color: var(--dim); text-decoration: line-through; }
+.scope-hide { margin-top: var(--s3); }
+.scope-hide > label { display: block; margin-bottom: var(--s1); font-size: var(--t-sm); color: var(--dim); }
+.scope-hide .filter-row { padding: 0; }
+.scope-hide .file-filter { flex: 1; }
+.scope-foot { display: flex; justify-content: flex-end; margin-top: var(--s3); }
+.mini.scope-on { border-color: var(--accent); color: var(--accent); }

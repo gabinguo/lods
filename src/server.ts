@@ -4,17 +4,31 @@ import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { compress } from 'hono/compress'
-import { GitError, blobContent, branch, commitDiff, gitDir, listCommits, listRefs, rangeDiff, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
-import { CommentStore, PatchsetStore, toMarkdown } from './store.js'
+import { GitError, blobContent, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
+import { CommentStore, PatchsetStore } from './store.js'
 import { Workspace } from './lang.js'
 import { LspClient } from './lsp.js'
 import { loadConfig } from './config.js'
-import { JsonFile, migrateFromGitDir, stateDir } from './state.js'
+import { JsonFile, migrateFromGitDir, stateDir, stateRoot } from './state.js'
 import { repoRoot } from './git.js'
 import type { Comment } from './types.js'
 
-export function createApp(opts: { clientDir: string; base: string | null; config?: string }) {
+export function createApp(opts: { clientDir: string; base: string | null; config?: string; host?: string }) {
   const app = new Hono()
+
+  // any web page can reach a server on loopback: a DNS-rebinding page by
+  // pointing its own hostname at 127.0.0.1, any other page with a cross-origin
+  // POST. Answer only a Host this server was started for, and refuse a request
+  // a browser marked as coming from another origin.
+  const wildcard = opts.host === '0.0.0.0' || opts.host === '::'
+  const hosts = new Set(['localhost', '127.0.0.1', '[::1]', opts.host?.includes(':') ? `[${opts.host}]` : opts.host])
+  app.use('*', async (c, next) => {
+    const url = new URL(c.req.url)
+    if (!wildcard && !hosts.has(url.hostname)) return c.json({ error: `unexpected Host: ${url.hostname}` }, 403)
+    const origin = c.req.header('Origin')
+    if (origin && origin !== url.origin) return c.json({ error: `cross-origin request from ${origin}` }, 403)
+    await next()
+  })
 
   // A review is mostly text on the wire: the patch, both versions of every
   // file, the bundle. Gzip cuts all of it by about two thirds, and the CPU it
@@ -36,9 +50,24 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   // server does not lose a half-finished review.
   const dir = stateDir(root)
   migrateFromGitDir(gitDir(), dir)
-  const store = new CommentStore(join(dir, 'comments.json'))
-  const patchsets = new PatchsetStore(join(dir, 'patchsets.json'))
+  /**
+   * One repository holds reviews of many branches, and comments and review
+   * rounds belong to exactly one of them: without this, a comment left on a
+   * feature branch would surface while reviewing the next one. Read per request
+   * rather than once, because a checkout happens under a running server.
+   * ponytail: every detached HEAD is one review named "HEAD"; give it the sha
+   * only if reviewing detached checkouts side by side ever becomes a thing.
+   */
+  const review = () => branch() || 'HEAD'
+  const store = new CommentStore(join(dir, 'comments.json'), review())
+  const patchsets = new PatchsetStore(join(dir, 'patchsets.json'), review())
   const viewed = new JsonFile<Record<string, string[]>>(join(dir, 'viewed.json'), {})
+  // the review scope is kept per worktree; the last one set in any worktree of
+  // the project seeds a worktree that has none yet, since they review the same code
+  type Scope = { rules: string[]; hide: string[] }
+  const scope = new JsonFile<Scope | null>(join(dir, 'scope.json'), null)
+  const projectScopes = new JsonFile<Record<string, Scope>>(join(stateRoot(), 'project-scopes.json'), {})
+  const project = commonDir()
 
   // The review base starts from the command line but can be changed from the
   // sidebar; restarting the server to review a different range is not a workflow.
@@ -61,7 +90,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       baseError,
       commits,
       refs: listRefs(),
-      patchsets: patchsets.all(),
+      patchsets: patchsets.forReview(review()),
       languages: [...TS_EXT, ...lspExt],
       collapseOver: config.collapseOver ?? 500,
       diagnostics: config.diagnostics ?? false,
@@ -90,9 +119,9 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   function currentPatch(commit?: string): string {
     const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
     if (since) {
-      const from = since[1] ? patchsets.get(Number(since[1])) : patchsets.latest()
+      const from = since[1] ? patchsets.get(review(), Number(since[1])) : patchsets.latest(review())
       if (!from) return ''
-      const to = since[2] ? patchsets.get(Number(since[2])) : null
+      const to = since[2] ? patchsets.get(review(), Number(since[2])) : null
       return treeDiff(from.tree, to?.tree, config.exclude)
     }
     return commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)
@@ -104,9 +133,9 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     // `since:N` = what changed after review round N. `since:N..M` compares two rounds.
     const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
     if (since) {
-      const from = since[1] ? patchsets.get(Number(since[1])) : patchsets.latest()
+      const from = since[1] ? patchsets.get(review(), Number(since[1])) : patchsets.latest(review())
       if (!from) return c.json({ error: since[1] ? `no review round ${since[1]}` : 'no review rounds yet — press m to mark one' }, 404)
-      const to = since[2] ? patchsets.get(Number(since[2])) : null
+      const to = since[2] ? patchsets.get(review(), Number(since[2])) : null
       if (since[2] && !to) return c.json({ error: `no review round ${since[2]}` }, 404)
       patch = treeDiff(from.tree, to?.tree, config.exclude)
     } else {
@@ -115,15 +144,26 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json({ patch })
   })
 
-  app.get('/api/patchsets', (c) => c.json(patchsets.all()))
+  app.get('/api/patchsets', (c) => c.json(patchsets.forReview(review())))
 
   // "Mark reviewed": remember the worktree as it is now, as a new review round.
   app.post('/api/patchsets', async (c) => {
     const { label } = await c.req.json<{ label?: string }>().catch(() => ({ label: undefined }))
-    return c.json(patchsets.add(worktreeTree(), label), 201)
+    return c.json(patchsets.add(review(), worktreeTree(), label), 201)
   })
 
   app.get('/api/viewed', (c) => c.json(viewed.read()))
+
+  app.get('/api/scope', (c) => c.json(scope.read() ?? projectScopes.read()[project] ?? { rules: [], hide: [] }))
+
+  app.put('/api/scope', async (c) => {
+    const b = await c.req.json<Partial<Scope>>().catch(() => null)
+    const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+    if (!b || !strings(b.rules) || !strings(b.hide)) return c.json({ error: 'rules and hide must be string arrays' }, 400)
+    const next = { rules: b.rules, hide: b.hide }
+    projectScopes.write({ ...projectScopes.read(), [project]: next })
+    return c.json(scope.write(next))
+  })
 
   app.put('/api/viewed', async (c) => {
     const { view, files } = await c.req.json<{ view: string; files: string[] }>()
@@ -160,13 +200,14 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json({ old: oldText, new: newText })
   })
 
-  app.get('/api/comments', (c) => c.json(store.all()))
+  app.get('/api/comments', (c) => c.json(store.forReview(review())))
 
   app.post('/api/comments', async (c) => {
     const b = await c.req.json<Partial<Comment>>()
     if (!b.filePath || !b.side || !b.lineNumber || !b.body) return c.json({ error: 'filePath, side, lineNumber, body required' }, 400)
     const comment: Comment = {
       id: crypto.randomUUID(),
+      review: review(),
       commit: b.commit ?? 'all',
       filePath: b.filePath,
       side: b.side,
@@ -267,12 +308,10 @@ export function createApp(opts: { clientDir: string; base: string | null; config
    * sends one round of feedback instead of a stream of half-thoughts.
    */
   app.post('/api/review/submit', (c) => {
-    const published = store.all().filter((x) => x.status === 'draft')
+    const published = store.forReview(review()).filter((x) => x.status === 'draft')
     for (const d of published) store.update(d.id, { status: 'open' })
     return c.json({ published: published.length })
   })
-
-  app.get('/api/export.md', (c) => c.text(toMarkdown(store.all())))
 
   // An unmatched /api/ path must not fall through to the single-page app: a
   // script would read HTML with status 200 as success.

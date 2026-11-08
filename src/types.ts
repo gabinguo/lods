@@ -7,7 +7,9 @@ export interface Commit {
 }
 
 export interface Patchset {
-  /** 1-based round number, shown to the reviewer */
+  /** branch this round belongs to; see Comment.review */
+  review: string
+  /** 1-based round number within that review, shown to the reviewer */
   n: number
   /** git tree object of the worktree at that moment */
   tree: string
@@ -47,6 +49,13 @@ export interface Reply {
 
 export interface Comment {
   id: string
+  /**
+   * The branch being reviewed when this was written. One repository holds
+   * reviews of many branches, and a comment belongs to exactly one of them.
+   * The base is deliberately not part of it: the same finding holds whether
+   * the branch is compared against origin/dev or origin/staging.
+   */
+  review: string
   /** commit sha the comment was made against, or 'all' for the whole range */
   commit: string
   filePath: string

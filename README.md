@@ -24,7 +24,7 @@ your comments on reload is not review — it is scrolling.
 
 lods runs on your machine, over your git repo, with no account and no upload:
 
-- **Gerrit's review model, locally** — commits, review rounds (`m`), drafts you submit as one round (`S`).
+- **Gerrit's review model, locally** — commits, review rounds (`m`), comments posted as you write them.
 - **Go to definition while reviewing** — `⌘`+click any symbol. Real language servers: TypeScript in-process, Python, Go, Rust, anything on stdio.
 - **Fast on huge diffs** — the renderer stays smooth where a MR page stalls; lockfiles get excluded, not rendered.
 - **Reads around the change** — expand unmodified lines, or show the whole file, without leaving the review.
@@ -70,6 +70,25 @@ Clicking a file header folds the file down to one line, and clicking that line
 opens it again. Folding and viewed are separate: marking a file viewed folds
 it, but opening it again to check something leaves it viewed.
 
+Viewed means "I have read *this*", not "I have read this file". The worktree is
+re-read while the review is open, so a file you ticked off and then edited comes
+back unticked and unfolds itself, marked **changed since viewed** — the way
+GitLab unticks a file that changed under a review. The explorer counts them
+beside the viewed tally, so a review that says `12 of 12 viewed` really means it.
+
+## Reviewing one part at a time
+
+A branch that touches the UI, the server and the tests at once is often read
+in passes. Press `o` (or the **scope** button beside the file filter) for a
+tree of every folder in the review, with a checkbox on each: uncheck
+**Every file**, then check `src/ui`, and only the UI is left — in the diff, the
+explorer and the viewed count. A folder that turns up in the diff later stays
+out until you check it. **Hide tests** adds the usual test patterns
+(`*.test.*`, `__tests__`, …) on top, and you can type your own globs. The scope
+is saved with the review state, per worktree, so it survives restarts; a new
+worktree of the same project starts from the scope you set last. With the scope narrowed, the
+palette's **Mark every file shown as viewed** ticks the lot.
+
 ## The workbench
 
 The window is laid out the way your editor is: an activity bar on the far left
@@ -79,6 +98,11 @@ progress, the drafts you have not submitted, and a warning if the server stops
 answering — a tab whose server was stopped should not look alive. Colours, corners and type come
 from VS Code's own Light Modern and Dark Modern themes, and the code area
 defaults to Light+ / Dark+ — pick any other syntax theme in settings (`,`).
+
+A strip down the right edge is the overview ruler for the file you are reading,
+as in VS Code: green and red for added and removed lines, blue for matches of
+the text you have selected, yellow for comments, and a shaded box for what is
+on screen. Click or drag on it to go there.
 
 `⌘P` opens a file by name, `⌘⇧P` the command palette; every key below is in it.
 `⌘B` hides the panel when the diff wants the width — so does clicking the icon
@@ -93,7 +117,6 @@ of the panel you are already in.
 | `s` | split / unified |
 | `t` | light / dark / follow the system |
 | `a` | collapse / expand every file |
-| `e` | copy all comments as markdown |
 | `n` / `p` | next / previous change block |
 | `/` | filter files |
 | `c` | comment on the current change (or the selected lines) |
@@ -191,6 +214,12 @@ point the tool at them. Optional file in the repo root (or pass `-c file`):
 - `languages` — any LSP server on stdio: `command`, `extensions`, optional `root`, `settings`, `env`.
   Same four operations (definition / references / hover / diagnostics) work for all of them.
 
+Treat a branch you review like a branch you open in your editor. Its
+`.lods.json` chooses which `languages` commands run and with what `env`, and
+pyright runs the project's own `.venv` interpreter. Review untrusted code with
+`-c` pointing at a config of your own, and without a virtualenv in the
+checkout.
+
 The sidebar shows which interpreter each language server resolved to, so when
 navigation misbehaves you can see what it is actually bound to.
 
@@ -230,17 +259,16 @@ To comment on several lines, press in the gutter and drag down. Releasing opens
 the comment box for the lines you covered. Shift-clicking a second line number
 does the same without dragging, and `c` comments on whatever is selected.
 
-The comment box says what it will attach to, the thread is labelled with the
-range, and the export quotes every line of it.
+The comment box says what it will attach to, and the thread is labelled with
+the range.
 
 Threads fold to a single line: click the chevron to hide one you have read, or
 the line itself to bring it back. Resolving a thread folds it away
 automatically, and reopening unfolds it.
 
-A new comment is a **draft**: yours alone, dashed border, hidden from the
-markdown export. Press `S` to submit the review and publish every draft at once,
-the way you send one round of feedback instead of a stream of half-thoughts.
-Individual drafts can be submitted from the thread.
+A comment is posted as soon as you save it (`Shift+Enter` or `⌘Enter`).
+Comments created through the API without a status are still **drafts**: dashed
+border, published together with `S` or one at a time from the thread.
 
 ## Where a review is saved
 
@@ -263,23 +291,33 @@ lods --clear-all   # forget every saved review
 Set `LODS_STATE` to keep it somewhere else. State written by earlier
 versions into `.git/lods` is migrated across on first run.
 
+Comments and review rounds belong to the branch they were written on, so
+reviewing one feature branch after another in the same repository never mixes
+the two: another branch's comments stay hidden, its rounds are numbered
+separately, and submitting a review publishes only the drafts of the review you
+are in. The base is deliberately not part of that key — the same branch
+reviewed against `origin/dev` and against `origin/staging` is one review, since
+a finding on a line holds whichever integration branch you diff against.
+
 Viewed progress is tracked per branch, base and view, so marking files off
 while reviewing a round does not mark them off in the whole-range view, and
-switching to another branch's review starts with nothing viewed.
+switching to another branch's review starts with nothing viewed. Each entry
+records the *version* read — the path with the blob ids of both sides of its
+diff — which is how an edit takes a tick back off. Progress saved by earlier
+versions carried no version and is pinned to what is on screen on first run.
 
 API for agents (or scripts):
 
 ```
-GET    /api/comments
+GET    /api/comments                                 the current branch's review only
 POST   /api/comments                {filePath, side, lineNumber, lineContent, body, commit, status?}
 PATCH  /api/comments/:id            {body?, status?: 'draft'|'open'|'resolved'}
 POST   /api/comments/:id/replies    {body, author?}
 DELETE /api/comments/:id
 PUT    /api/base                    {base}           change what is reviewed
 POST   /api/review/submit           → {published}     publish every draft
-GET    /api/patchsets               → [{n, tree, at, label?}]
+GET    /api/patchsets               → [{review, n, tree, at, label?}]  this branch's rounds
 POST   /api/patchsets               {label?}        mark a review round
-GET    /api/export.md
 
 GET    /api/lang/definition?path&line&col   → [{path, line, col, preview, name, kind}]
 GET    /api/lang/references?path&line&col

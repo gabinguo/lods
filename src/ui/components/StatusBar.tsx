@@ -1,6 +1,7 @@
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
 import type { View } from './Sidebar'
+import { totalStat } from '../diffStat'
 
 interface Props {
   meta: Meta
@@ -20,13 +21,21 @@ interface Props {
  *  side bar heading; the strip only makes them readable while a panel other
  *  than the Explorer is open. */
 export function StatusBar(p: Props) {
-  const add = p.files.reduce((n, f) => n + f.hunks.reduce((m, h) => m + h.additionCount, 0), 0)
-  const del = p.files.reduce((n, f) => n + f.hunks.reduce((m, h) => m + h.deletionCount, 0), 0)
+  const { add, del } = totalStat(p.files)
   const viewed = p.files.filter((f) => p.viewed.has(f.name)).length
   const open = p.comments.filter((c) => c.status === 'open').length
+  // Nothing to be done means nothing is done: an empty view must not read as a
+  // finished review.
+  const done = p.files.length > 0 && viewed === p.files.length
 
   return (
-    <footer className="status-bar">
+    <footer className={`status-bar${done ? ' all-viewed' : ''}`}>
+      {/* A hairline along the top edge of the strip, the way the editor draws
+          its own long-running work. It is the same two numbers the button
+          beside it already spells out, so it carries no label of its own. */}
+      <div className="sb-progress" aria-hidden="true">
+        <i style={{ transform: `scaleX(${p.files.length ? viewed / p.files.length : 0})` }} />
+      </div>
       <button onClick={() => p.onView('review')} title="Review rounds and commits">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
           <circle cx="5.2" cy="4.6" r="1.8" /><circle cx="5.2" cy="12" r="1.8" /><circle cx="11.4" cy="4.6" r="1.8" />
@@ -44,8 +53,13 @@ export function StatusBar(p: Props) {
       <span className="mono" title="lines added and removed in this view">
         <span className="add">+{add}</span> <span className="del">−{del}</span>
       </span>
-      <button onClick={() => p.onView('files')} title="Files in this review">
-        {viewed}/{p.files.length} viewed
+      <button className="sb-viewed" onClick={() => p.onView('files')} title="Files in this review">
+        {done && (
+          <svg className="sb-tick" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3.2 8.4l3.2 3.2 6.4-7" />
+          </svg>
+        )}
+        {done ? `all ${p.files.length} viewed` : `${viewed}/${p.files.length} viewed`}
       </button>
       <button onClick={() => p.onView('comments')} title="Comments awaiting a reply in this view">
         {open} open

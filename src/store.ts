@@ -10,8 +10,17 @@ import type { Comment, Patchset } from './types.js'
 export class CommentStore {
   private comments: Comment[]
 
-  constructor(private file: string) {
+  /**
+   * `review` is the branch checked out at startup. Comments written before
+   * reviews were scoped belong to it: that is the review that was in progress
+   * when the tool last ran.
+   */
+  constructor(private file: string, review: string) {
     this.comments = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : []
+    if (this.comments.some((c) => !c.review)) {
+      for (const c of this.comments) c.review ??= review
+      this.save()
+    }
   }
 
   private save() {
@@ -19,6 +28,9 @@ export class CommentStore {
   }
 
   all = () => this.comments
+
+  /** Only the comments belonging to one branch's review. */
+  forReview = (review: string) => this.comments.filter((c) => c.review === review)
 
   add(c: Comment) {
     this.comments.push(c)
@@ -52,52 +64,37 @@ export class CommentStore {
 }
 
 /**
- * Markdown export, grouped by file — paste into a PR, or hand to a coding agent.
- * Drafts are yours alone and never exported.
- */
-export function toMarkdown(all: Comment[]): string {
-  const comments = all.filter((c) => c.status !== 'draft')
-  if (!comments.length) return '# Review comments\n\n_No submitted comments._\n'
-  const byFile = new Map<string, Comment[]>()
-  for (const c of comments) byFile.set(c.filePath, [...(byFile.get(c.filePath) ?? []), c])
-  const out: string[] = ['# Review comments', '']
-  for (const [file, list] of byFile) {
-    out.push(`## ${file}`, '')
-    for (const c of list.sort((a, b) => a.lineNumber - b.lineNumber)) {
-      const sign = c.side === 'additions' ? '+' : '-'
-      const where = c.startLine ? `L${c.startLine}-L${c.lineNumber}` : `L${c.lineNumber}`
-      const code = c.lineContent.split('\n').map((l) => `${sign} ${l}`).join('\n')
-      out.push(`### ${where} (${c.status})`, '```', code, '```', c.body)
-      for (const r of c.replies) out.push(`> **${r.author}:** ${r.body}`)
-      out.push('')
-    }
-  }
-  return out.join('\n')
-}
-
-/**
  * Review rounds. Each `mark reviewed` appends one, so a reviewer can ask
  * "what changed since round 2" the way Gerrit compares patchsets.
  */
 export class PatchsetStore {
   private list: Patchset[]
 
-  constructor(private file: string) {
-    this.list = existsSync(this.file) ? migrate(JSON.parse(readFileSync(this.file, 'utf-8'))) : []
+  /**
+   * Rounds are worktree snapshots of one branch, so they are scoped and
+   * numbered per review — round 2 of one branch is not round 2 of another, and
+   * diffing across the two would produce a patch of nonsense.
+   */
+  constructor(private file: string, review: string) {
+    this.list = existsSync(this.file) ? migrate(JSON.parse(readFileSync(this.file, 'utf-8')), review) : []
+    if (this.list.some((p) => !p.review)) {
+      for (const p of this.list) p.review ??= review
+      writeJson(this.file, this.list)
+    }
   }
 
-  all = () => this.list
+  forReview = (review: string) => this.list.filter((p) => p.review === review)
 
-  latest(): Patchset | null {
-    return this.list.at(-1) ?? null
+  latest(review: string): Patchset | null {
+    return this.forReview(review).at(-1) ?? null
   }
 
-  get(n: number): Patchset | null {
-    return this.list.find((p) => p.n === n) ?? null
+  get(review: string, n: number): Patchset | null {
+    return this.forReview(review).find((p) => p.n === n) ?? null
   }
 
-  add(tree: string, label?: string): Patchset {
-    const ps: Patchset = { n: (this.list.at(-1)?.n ?? 0) + 1, tree, at: Date.now(), label }
+  add(review: string, tree: string, label?: string): Patchset {
+    const ps: Patchset = { review, n: (this.latest(review)?.n ?? 0) + 1, tree, at: Date.now(), label }
     this.list.push(ps)
     writeJson(this.file, this.list)
     return ps
@@ -105,8 +102,8 @@ export class PatchsetStore {
 }
 
 /** Accept the old single-snapshot file so an in-progress review isn't lost. */
-function migrate(data: unknown): Patchset[] {
+function migrate(data: unknown, review: string): Patchset[] {
   if (Array.isArray(data)) return data as Patchset[]
   const one = data as { tree?: string; at?: number }
-  return one?.tree ? [{ n: 1, tree: one.tree, at: one.at ?? Date.now() }] : []
+  return one?.tree ? [{ review, n: 1, tree: one.tree, at: one.at ?? Date.now() }] : []
 }

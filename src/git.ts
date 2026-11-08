@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
 import type { Commit } from './types.js'
 
@@ -43,6 +44,8 @@ export function isGitRepo(): boolean {
 
 export const repoRoot = () => git(['rev-parse', '--show-toplevel']).trim()
 export const gitDir = () => git(['rev-parse', '--absolute-git-dir']).trim()
+/** the main repository's git dir, the same for every worktree of it */
+export const commonDir = () => git(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim()
 export const repoName = () => basename(repoRoot())
 export function branch(): string {
   try {
@@ -55,7 +58,7 @@ export function branch(): string {
 /** Commits in base..HEAD (or A..B when base already contains '..'), newest first. */
 export function listCommits(base: string): Commit[] {
   const range = base.includes('..') ? base : `${base}..HEAD`
-  const out = git(['log', '--format=%H%x00%h%x00%an%x00%at%x00%s', range]).trim()
+  const out = git(['log', '--format=%H%x00%h%x00%an%x00%at%x00%s', '--end-of-options', range]).trim()
   if (!out) return []
   return out.split('\n').map((l) => {
     const [sha, short, author, date, subject] = l.split('\0')
@@ -66,7 +69,8 @@ export function listCommits(base: string): Commit[] {
 /** Diff for one commit. */
 export function commitDiff(sha: string, exclude?: string[]): string {
   const paths = excludeArgs(exclude)
-  return git(['show', '--format=', '-p', ...DIFF_FLAGS, sha, ...(paths.length ? ['--', ...paths] : [])])
+  // revisions come from the request: --end-of-options keeps "--output=…" a revision, not a flag
+  return git(['show', '--format=', '-p', ...DIFF_FLAGS, '--end-of-options', sha, ...(paths.length ? ['--', ...paths] : [])])
 }
 
 /**
@@ -78,10 +82,10 @@ export function rangeDiff(base: string | null, exclude?: string[]): string {
   const paths = excludeArgs(exclude)
   const sep = paths.length ? ['--', ...paths] : []
   if (base && base.includes('..')) {
-    return git(['diff', ...DIFF_FLAGS, base, ...sep])
+    return git(['diff', ...DIFF_FLAGS, '--end-of-options', base, ...sep])
   }
-  const from = base ? git(['merge-base', base, 'HEAD']).trim() : 'HEAD'
-  const patch = git(['diff', ...DIFF_FLAGS, from, ...sep])
+  const from = base ? git(['merge-base', '--end-of-options', base, 'HEAD']).trim() : 'HEAD'
+  const patch = git(['diff', ...DIFF_FLAGS, '--end-of-options', from, ...sep])
   const untracked = untrackedDiff(exclude)
   return untracked ? `${patch}\n${untracked}` : patch
 }
@@ -114,6 +118,15 @@ export function listRefs(): string[] {
   return out.trim() ? out.trim().split('\n').slice(0, 50) : []
 }
 
+/**
+ * Git's own blob id for content git has never been told about. An untracked
+ * file used to carry a constant here, which made every version of it look like
+ * the same version — editing one could not invalidate anything downstream that
+ * keys on the diff's object ids. Computing the real id costs a hash of a file
+ * we have already read, and lines up with git once the file is added.
+ */
+const blobId = (buf: Buffer) => createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex').slice(0, 12)
+
 function untrackedDiff(exclude?: string[]): string {
   const root = repoRoot()
   const files = git(['ls-files', '--others', '--exclude-standard', ...(excludeArgs(exclude).length ? ['--', ...excludeArgs(exclude)] : [])]).trim()
@@ -125,7 +138,7 @@ function untrackedDiff(exclude?: string[]): string {
       try {
         if (!statSync(abs).isFile()) return ''
         const buf = readFileSync(abs)
-        const head = [`diff --git a/${file} b/${file}`, 'new file mode 100644', 'index 0000000..0000001']
+        const head = [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${blobId(buf)}`]
         if (buf.subarray(0, 8192).includes(0)) {
           return [...head, `Binary files /dev/null and b/${file} differ`].join('\n')
         }
@@ -146,7 +159,11 @@ export function readWorktreeFile(path: string): string | null {
   const abs = resolve(root, path)
   if (!abs.startsWith(root + sep) && abs !== root) return null
   try {
-    const buf = readFileSync(abs)
+    // a committed symlink passes the check above and points anywhere; check where it lands
+    const real = realpathSync(abs)
+    const realRoot = realpathSync(root)
+    if (!real.startsWith(realRoot + sep)) return null
+    const buf = readFileSync(real)
     return buf.subarray(0, 8192).includes(0) ? null : buf.toString('utf-8')
   } catch {
     return null

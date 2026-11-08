@@ -6,22 +6,30 @@ import { api } from './api'
 import { Sidebar, type View } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { Palette, type Command } from './components/Palette'
+import { FindBar } from './components/FindBar'
 import { FileCard } from './components/FileCard'
 import { RefPanel } from './components/RefPanel'
+import { Ruler } from './components/Ruler'
 import { SymbolMenu } from './components/SymbolMenu'
 import { useKeys } from './useKeys'
 import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, revealComment, type Cursor } from './hunkNav'
-import { fileKey, useFullDiffs } from './useFullDiffs'
+import { useFullDiffs } from './useFullDiffs'
+import { fileKey, nextViewed, splitViewed, upgradeViewed } from './viewed'
 import { useStored } from './useStored'
+import { currentMatch, installSelectionMatches } from './selectionMatches'
 import { ago } from './ago'
 import { Settings } from './components/Settings'
+import { ScopePanel } from './components/ScopePanel'
+import { EMPTY_SCOPE, isNarrowed, scoper, type Scope } from './scope'
 import { Thread } from './components/Thread'
 import { Overlay } from './components/Overlay'
 import { Logo } from './components/Logo'
 import { DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } from './components/theme'
 
 export type DiffStyle = 'split' | 'unified'
+
+const NO_COMMENTS: Comment[] = []
 
 function Toast({ text, onDone }: { text: string; onDone: () => void }) {
   // The timer keys on the text alone. Including onDone restarted it on every
@@ -112,6 +120,7 @@ export function App() {
   const [patch, setPatch] = useState('')
   const [loadingDiff, setLoadingDiff] = useState(true)
   const [comments, setComments] = useState<Comment[]>([])
+  useEffect(installSelectionMatches, [])
   const [active, setActive] = useState<string | null>(null)
   const [viewedAll, setViewedAll] = useState<Record<string, string[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -129,6 +138,11 @@ export function App() {
   const [codeTheme, setCodeTheme] = useStored<CodeTheme>('codeTheme', DEFAULT_CODE_THEME)
   const [settings, setSettings] = useState(false)
   const [filter, setFilter] = useState('')
+  // Per repository, in this browser: which part of the review you are reading
+  // is your own choice, not the project's.
+  // kept on the server: each run gets a new port, so browser storage starts empty every time
+  const [scope, setScopeState] = useState<Scope>(EMPTY_SCOPE)
+  const [scopeOpen, setScopeOpen] = useState(false)
   const [help, setHelp] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -170,16 +184,31 @@ export function App() {
     loadMeta()
     loadComments()
     api.viewed().then(setViewedAll).catch(() => {})
+    api.scope().then(setScopeState).catch(() => {})
   }, [loadMeta, loadComments])
 
+  // `quiet` marks a poll rather than a first look: no skeleton over a review
+  // already on screen, and a dropped request is the offline strip's business
+  // rather than a toast every few seconds.
+  const loadDiff = useCallback(
+    (quiet = false) => {
+      if (!quiet) setLoadingDiff(true)
+      return api
+        .diff(commit)
+        .then((r) => setPatch(r.patch))
+        .catch((e) => {
+          if (!quiet) setToast(String(e).replace(/^Error:\s*\d*\s*/, ''))
+        })
+        .finally(() => {
+          if (!quiet) setLoadingDiff(false)
+        })
+    },
+    [commit],
+  )
+
   useEffect(() => {
-    setLoadingDiff(true)
-    api
-      .diff(commit)
-      .then((r) => setPatch(r.patch))
-      .catch((e) => setToast(String(e).replace(/^Error:\s*\d*\s*/, '')))
-      .finally(() => setLoadingDiff(false))
-  }, [commit])
+    loadDiff()
+  }, [loadDiff])
 
   // 'system' removes the attribute rather than setting it, so the stylesheet's
   // prefers-color-scheme query is what answers, and it keeps answering as the
@@ -199,6 +228,12 @@ export function App() {
     const refresh = () => {
       loadComments()
       loadMeta()
+      // The worktree moves while you read it — the author pushing a fix, or you
+      // fixing a typo yourself, is the ordinary case here rather than the
+      // exception. An unchanged patch is the same string and React drops the
+      // render; a changed one repaints the files it touched and takes the tick
+      // off the ones already read.
+      loadDiff(true)
     }
     // Hidden does not mean asleep: some embedders report a tab hidden for its
     // whole life, and a review that silently stops updating is worse than the
@@ -213,7 +248,7 @@ export function App() {
       clearInterval(t)
       document.removeEventListener('visibilitychange', onShow)
     }
-  }, [loadComments, loadMeta])
+  }, [loadComments, loadMeta, loadDiff])
 
   const allFiles = useMemo<FileDiffMetadata[]>(() => {
     if (!patch.trim()) return []
@@ -227,9 +262,19 @@ export function App() {
     }
   }, [patch])
 
+  const setScope = useCallback((s: Scope) => {
+    setScopeState(s)
+    api.setScope(s).catch(failed('save the review scope'))
+  }, [])
+  const scopedFiles = useMemo(() => {
+    if (!isNarrowed(scope)) return allFiles
+    const keep = scoper(scope)
+    return allFiles.filter((f) => keep(f.name))
+  }, [allFiles, scope])
+
   // The filter scopes the review itself, not just the sidebar listing.
   const q = filter.trim().toLowerCase()
-  const files = useMemo(() => (q ? allFiles.filter((f) => f.name.toLowerCase().includes(q)) : allFiles), [allFiles, q])
+  const files = useMemo(() => (q ? scopedFiles.filter((f) => f.name.toLowerCase().includes(q)) : scopedFiles), [scopedFiles, q])
 
   // Rebuild whole-file diffs where possible: a hunk-only diff has no context to
   // expand into, so the "N unmodified lines" separators do nothing.
@@ -239,6 +284,10 @@ export function App() {
     [files, hydrated],
   )
 
+  // The version of each file as the patch parsed it. `shownFiles` may hold
+  // hydrated copies, whose object ids are not the ones to key on.
+  const versions = useMemo(() => new Map(allFiles.map((f) => [f.name, fileKey(f)])), [allFiles])
+
   const collapsed = useMemo(() => {
     const limit = collapsePref ?? meta?.collapseOver ?? 500
     const set = new Set<string>()
@@ -247,6 +296,13 @@ export function App() {
   }, [allFiles, expanded, collapsePref, meta?.collapseOver])
 
   const visible = useMemo(() => comments.filter((c) => c.commit === commit), [comments, commit])
+  // one stable array per file: a fresh one on every render (a hover card showing
+  // is enough) makes the renderer rebuild every row, and drops the text selection with them
+  const commentsByFile = useMemo(() => {
+    const by = new Map<string, Comment[]>()
+    for (const c of visible) by.set(c.filePath, [...(by.get(c.filePath) ?? []), c])
+    return by
+  }, [visible])
   // Drafts anywhere, not only in this view: a draft you cannot see is a draft you lose.
   const draftsTotal = useMemo(() => comments.filter((c) => c.status === 'draft').length, [comments])
 
@@ -341,6 +397,35 @@ export function App() {
     [commentOrder, comments, lastComment],
   )
 
+  // Cmd+F searches the file being read: the one a selection is in, else the one at the top
+  // of the view. The browser's own find cannot, since rows off screen are never painted.
+  const [find, setFind] = useState<{ path: string; seed: { text: string; nonce: number } } | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'f') return
+      const scroller = document.querySelector<HTMLElement>('.main .scroll')
+      const top = (scroller?.getBoundingClientRect().top ?? 0) + 60
+      const inView = [...document.querySelectorAll<HTMLElement>('.main .file')].find((c) => c.getBoundingClientRect().bottom > top)
+      const path = currentMatch?.path ?? inView?.id.replace(/^file-/, '')
+      if (!path) return // nothing to search: let the browser's find have it
+      e.preventDefault()
+      setFind({ path, seed: { text: currentMatch?.text ?? '', nonce: Date.now() } })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // quick open names one file: open it whether folded, viewed or collapsed for size,
+  // or it lands on a one-line summary that is hard to spot in the list
+  const openFile = useCallback(
+    (path: string) => {
+      setExpanded((prev) => (prev.has(path) ? prev : new Set(prev).add(path)))
+      setRevealFile({ path, id: '', nonce: Date.now() })
+      scrollTo(path)
+    },
+    [scrollTo],
+  )
+
   // A comment written in another view (another commit, another round) has no
   // row here. Switch to the view that owns it, then jump once the diff for it
   // has landed — revealComment only retries for a few frames, far less than a
@@ -376,20 +461,56 @@ export function App() {
   // branch and base too: the same file in another branch's review is a
   // different file, and must not show up as already viewed.
   const viewKey = `${meta?.branch ?? ''}@${meta?.base ?? 'HEAD'}/${commit}`
-  const viewed = useMemo(() => new Set(viewedAll[viewKey] ?? []), [viewedAll, viewKey])
 
-  const toggleViewed = useCallback(
-    (path: string) => {
-      setViewedAll((prev) => {
-        const current = new Set(prev[viewKey] ?? [])
-        current.has(path) ? current.delete(path) : current.add(path)
-        const next = { ...prev, [viewKey]: [...current] }
-        api.setViewed(viewKey, next[viewKey]).catch(() => {})
-        return next
-      })
+  // Viewed progress records the file *version* that was read, so a file edited
+  // after you ticked it off comes back unticked — and says so. See viewed.ts.
+  const { viewed, changed: changedSinceViewed } = useMemo(
+    () => splitViewed(viewedAll[viewKey] ?? [], allFiles),
+    [viewedAll, viewKey, allFiles],
+  )
+
+  const writeViewed = useCallback(
+    (entries: string[]) => {
+      setViewedAll((prev) => ({ ...prev, [viewKey]: entries }))
+      api.setViewed(viewKey, entries).catch(() => {})
     },
     [viewKey],
   )
+
+  const toggleViewed = useCallback(
+    (path: string) => writeViewed(nextViewed(viewedAll[viewKey] ?? [], allFiles, path, !viewed.has(path))),
+    [viewKey, viewedAll, allFiles, viewed, writeViewed],
+  )
+
+  // Progress written before versions were recorded, pinned once to the files
+  // now on screen, so a review already in progress starts noticing edits
+  // instead of staying ticked for good.
+  useEffect(() => {
+    const stored = viewedAll[viewKey]
+    if (!stored?.length || !allFiles.length) return
+    const upgraded = upgradeViewed(stored, allFiles)
+    if (upgraded.every((e, i) => e === stored[i])) return
+    writeViewed(upgraded)
+  }, [viewedAll, viewKey, allFiles, writeViewed])
+
+  // Finishing a review is the one moment worth saying out loud. The ref carries
+  // the view it was last true for, so switching into a review that is already
+  // finished — or reloading one — stays silent; only the file you just marked
+  // that emptied the list gets the word.
+  const finished = useRef('')
+  useEffect(() => {
+    const done = files.length > 0 && files.every((f) => viewed.has(f.name))
+    if (done && finished.current === `${viewKey}:false`) setToast(`all ${files.length} files viewed`)
+    finished.current = `${viewKey}:${done}`
+  }, [files, viewed, viewKey])
+
+  // Everything on screen at once, for the part of a review you trust on sight
+  // (generated clients, renamed fixtures) once the scope has narrowed to it.
+  const markShownViewed = useCallback(() => {
+    let entries = viewedAll[viewKey] ?? []
+    for (const f of files) if (!viewed.has(f.name)) entries = nextViewed(entries, allFiles, f.name, true)
+    writeViewed(entries)
+  }, [viewedAll, viewKey, files, viewed, allFiles, writeViewed])
 
   const toggleFoldAll = useCallback(() => setFoldAll((p) => ({ folded: !p?.folded, nonce: Date.now() })), [])
 
@@ -401,7 +522,6 @@ export function App() {
     })
   }, [])
 
-  const exportMd = useCallback(() => api.exportMd().then((md) => navigator.clipboard.writeText(md)), [])
   const markReviewed = useCallback(() => api.markRound().then(() => loadMeta()), [loadMeta])
   const submitReview = useCallback(
     () =>
@@ -451,8 +571,10 @@ export function App() {
       { id: 'theme', label: 'Colour theme: next', hint: 't', run: () => setTheme((t) => (t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light')) },
       { id: 'fold', label: 'Collapse or expand every file', hint: 'a', run: toggleFoldAll },
       { id: 'round', label: 'Mark a review round', hint: 'm', run: markReviewed },
+      { id: 'scope', label: 'Review scope: choose folders', hint: 'o', run: () => setScopeOpen(true) },
+      { id: 'scope-clear', label: 'Review scope: everything', run: () => setScope(EMPTY_SCOPE) },
+      { id: 'viewed-all', label: 'Mark every file shown as viewed', run: markShownViewed },
       { id: 'submit', label: 'Submit review (publish drafts)', hint: 'S', run: submitReview },
-      { id: 'export', label: 'Copy every comment as markdown', hint: 'e', run: exportMd },
       { id: 'side', label: 'Show or hide the side bar', hint: '⌘B', run: () => setSideOpen((v) => !v) },
       { id: 'explorer', label: 'Show the Explorer', run: () => (setSideView('files'), setSideOpen(true)) },
       { id: 'rounds', label: 'Show rounds and commits', run: () => (setSideView('review'), setSideOpen(true)) },
@@ -460,7 +582,7 @@ export function App() {
       { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
       { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
     ],
-    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, exportMd, setSideView, setSideOpen],
+    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, setSideView, setSideOpen, setScope, markShownViewed],
   )
 
   useKeys(
@@ -477,8 +599,8 @@ export function App() {
         s: () => setDiffStyle((s) => (s === 'split' ? 'unified' : 'split')),
         t: () => setTheme((t) => (t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light')),
         a: toggleFoldAll,
-        e: exportMd,
         m: markReviewed,
+        o: () => setScopeOpen(true),
         S: submitReview,
         // The filter lives in the Explorer panel, so the key has to bring that
         // panel back before there is an input to focus.
@@ -492,7 +614,7 @@ export function App() {
         Escape: () => (help ? setHelp(false) : sym.close()),
         Backspace: sym.back,
       }),
-      [step, hunk, jumpComment, commentHere, active, toggleViewed, exportMd, markReviewed, submitReview, toggleFoldAll, help, sym.close, sym.back, setDiffStyle, setTheme],
+      [step, hunk, jumpComment, commentHere, active, toggleViewed, markReviewed, submitReview, toggleFoldAll, help, sym.close, sym.back, setDiffStyle, setTheme],
     ),
   )
 
@@ -515,8 +637,10 @@ export function App() {
   if (!meta) return <DiffSkeleton />
 
   const emptyMessage = (): { title: string; hint?: string } => {
-    if (q && allFiles.length)
-      return { title: `No file matches “${filter}”`, hint: `${allFiles.length} files in this review. Press Esc to clear the filter.` }
+    if (q && scopedFiles.length)
+      return { title: `No file matches “${filter}”`, hint: `${scopedFiles.length} files in scope. Press Esc to clear the filter.` }
+    if (allFiles.length && !scopedFiles.length)
+      return { title: 'Nothing in the review scope', hint: `All ${allFiles.length} files are outside it. Press o to choose folders.` }
     const round = /^since:?(\d+)?/.exec(commit)
     if (round) {
       const n = round[1] ? Number(round[1]) : meta.patchsets.at(-1)?.n
@@ -548,9 +672,12 @@ export function App() {
           resetHunkCursor(document.querySelector<HTMLElement>('.main .scroll'))
         }}
         files={files}
-        totalFiles={allFiles.length}
+        totalFiles={scopedFiles.length}
+        scope={isNarrowed(scope) ? { shown: scopedFiles.length, of: allFiles.length } : null}
+        onScope={() => setScopeOpen(true)}
         active={active}
         viewed={viewed}
+        changedSinceViewed={changedSinceViewed}
         comments={visible}
         allComments={comments}
         draftsTotal={draftsTotal}
@@ -563,7 +690,6 @@ export function App() {
         onTheme={setTheme}
         allFolded={foldAll?.folded ?? false}
         onFoldAll={toggleFoldAll}
-        onExport={exportMd}
         onMarkReviewed={markReviewed}
         onSubmitReview={submitReview}
         onBase={changeBase}
@@ -577,14 +703,17 @@ export function App() {
           <Empty {...emptyMessage()} />
         ) : (
           <Virtualizer className="scroll" contentClassName="content">
-            {shownFiles.map((f) => (
-              <FileBoundary key={`${commit}:${f.name}:${f.isPartial ? 'part' : 'full'}:${codeTheme.light}/${codeTheme.dark}`} name={f.name}>
+            {shownFiles.map((f) => {
+              // Remount when a file is upgraded from hunk-only to whole-file,
+              // and when the file itself changes on disk: the renderer does not
+              // re-process a fileDiff changed in place. The syntax theme is in
+              // the key for the same reason — token colours are written into
+              // each span as it is tokenised.
+              const cardKey = `${commit}:${versions.get(f.name) ?? f.name}:${f.isPartial ? 'part' : 'full'}:${codeTheme.light}/${codeTheme.dark}`
+              return (
+              <FileBoundary key={cardKey} name={f.name}>
               <FileCard
-                // Remount when a file is upgraded from hunk-only to whole-file:
-                // the renderer does not re-process a fileDiff changed in place.
-                // The syntax theme is in the key for the same reason: token
-                // colours are written into each span as it is tokenised.
-                key={`${commit}:${f.name}:${f.isPartial ? 'part' : 'full'}:${codeTheme.light}/${codeTheme.dark}`}
+                key={cardKey}
                 file={f}
                 languages={meta.languages}
                 diagnostics={diagnosticsPref ?? meta.diagnostics}
@@ -594,11 +723,12 @@ export function App() {
                 codeTheme={codeTheme}
                 foldAll={foldAll}
                 viewed={viewed.has(f.name)}
+                changedSinceViewed={changedSinceViewed.has(f.name)}
                 collapsed={collapsed.has(f.name)}
                 changedLines={changedLines(f)}
                 onExpand={() => toggleExpanded(f.name)}
                 onToggleViewed={() => toggleViewed(f.name)}
-                comments={visible.filter((c) => c.filePath === f.name)}
+                comments={commentsByFile.get(f.name) ?? NO_COMMENTS}
                 commentAt={commentAt?.at.path === f.name ? commentAt : null}
                 reveal={revealFile?.path === f.name ? revealFile : null}
                 // Only the file holding it hears about it: handing every card a
@@ -616,8 +746,19 @@ export function App() {
                 onTokenMenu={sym.openMenu}
               />
               </FileBoundary>
-            ))}
+              )
+            })}
+            <Ruler files={shownFiles} comments={comments} />
           </Virtualizer>
+        )}
+        {find && !loadingDiff && shownFiles.some((f) => f.name === find.path) && (
+          <FindBar
+            key={find.path}
+            file={shownFiles.find((f) => f.name === find.path)!}
+            seed={find.seed}
+            onOpen={openFile}
+            onClose={() => setFind(null)}
+          />
         )}
       </main>
       {sym.current && (
@@ -712,6 +853,7 @@ export function App() {
           setHelp(true)
         }}
       />
+      <ScopePanel open={scopeOpen} onClose={() => setScopeOpen(false)} paths={allFiles.map((f) => f.name)} scope={scope} onScope={setScope} />
       <Overlay open={help} onClose={() => setHelp(false)} label="Keyboard shortcuts" className="help">
         <table>
           <tbody>
@@ -721,14 +863,14 @@ export function App() {
             <tr><td><kbd>c</kbd></td><td>comment on the current change</td></tr>
             <tr><td><kbd>v</kbd></td><td>toggle viewed on current file</td></tr>
             <tr><td><kbd>/</kbd></td><td>filter files</td></tr>
+            <tr><td><kbd>o</kbd></td><td>review scope: which folders are in the review</td></tr>
             <tr><td><kbd>m</kbd></td><td>mark a review round (enables “since round N”)</td></tr>
             <tr><td><kbd>S</kbd></td><td>submit review (publish all drafts)</td></tr>
             <tr><td><kbd>s</kbd></td><td>split / unified</td></tr>
             <tr><td><kbd>t</kbd></td><td>light / dark / follow the system</td></tr>
             <tr><td><kbd>a</kbd></td><td>collapse / expand every file</td></tr>
-            <tr><td><kbd>e</kbd></td><td>copy all comments as markdown</td></tr>
             <tr><td><kbd>,</kbd></td><td>settings</td></tr>
-            <tr><td><kbd>⌘↵</kbd></td><td>submit comment</td></tr>
+            <tr><td><kbd>⇧↵</kbd> / <kbd>⌘↵</kbd></td><td>post comment</td></tr>
             <tr><td><kbd>⌘</kbd>+click</td><td>go to definition, or references when already on it</td></tr>
             <tr><td><kbd>⌥</kbd>+click</td><td>find references</td></tr>
             <tr><td>right-click</td><td>definition, references, copy location</td></tr>
@@ -742,7 +884,7 @@ export function App() {
         </table>
       </Overlay>
     </div>
-    <Palette files={allFiles.map((f) => f.name)} commands={commands} onFile={scrollTo} />
+    <Palette files={scopedFiles.map((f) => f.name)} commands={commands} onFile={openFile} />
     <StatusBar
       meta={meta}
       files={files}

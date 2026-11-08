@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { hydratePartialDiff, type FileDiffMetadata } from '@pierre/diffs'
 import { api } from './api'
-
-export const fileKey = (f: FileDiffMetadata) => `${f.name}:${f.prevObjectId ?? ''}:${f.newObjectId ?? ''}`
+import { fileKey } from './viewed'
 
 /**
  * A patch only carries the changed hunks, so there is nothing above or below to
@@ -12,10 +11,16 @@ export const fileKey = (f: FileDiffMetadata) => `${f.name}:${f.prevObjectId ?? '
  */
 export function useFullDiffs(patch: string, files: FileDiffMetadata[], commit: string) {
   const [full, setFull] = useState<Map<string, FileDiffMetadata>>(new Map())
+  // What has already been rebuilt, by file version. The patch is re-read while
+  // the review is open — the worktree moves under it — and saving one file must
+  // not send the whole review round again.
+  const built = useRef(new Map<string, FileDiffMetadata>())
 
   useEffect(() => {
-    setFull(new Map())
-    if (!files.length) return
+    if (!files.length) {
+      built.current = new Map()
+      return setFull(built.current)
+    }
     let alive = true
 
     const load = async () => {
@@ -29,6 +34,13 @@ export function useFullDiffs(patch: string, files: FileDiffMetadata[], commit: s
         // costs a round trip per such file and throws inside hydratePartialDiff.
         if (!file.isPartial || !file.prevObjectId || !file.newObjectId) continue
         if (/^0+$/.test(file.prevObjectId) || /^0+$/.test(file.newObjectId)) continue
+        // Keyed on the version, so this hit means the same file with the same
+        // two sides: nothing to fetch, and nothing about its card to rebuild.
+        const done = built.current.get(fileKey(file))
+        if (done) {
+          next.set(fileKey(file), done)
+          continue
+        }
         try {
           const { old: oldText, new: newText } = await api.fileVersions(file.name, file.prevObjectId, file.newObjectId, commit)
           const hydrated = hydratePartialDiff('merge', file, {
@@ -44,7 +56,9 @@ export function useFullDiffs(patch: string, files: FileDiffMetadata[], commit: s
       // its card is keyed on that, so every publish rebuilds a card from
       // scratch: publishing per file marched a visible rebuild down the list,
       // one card every ~200ms, for as long as the fetching took.
-      if (alive) setFull(next)
+      if (!alive) return
+      built.current = next
+      setFull(next)
     }
     load()
     return () => {
