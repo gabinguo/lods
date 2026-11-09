@@ -11,6 +11,9 @@ interface Props {
   draftsTotal: number
   /** the server stopped answering — the review on screen is a snapshot */
   offline: boolean
+  /** the file under the top of the diff, the one `v` ticks */
+  active: string | null
+  onToggleViewed: (path: string) => void
   onView: (v: View) => void
   onSubmitReview: () => void
   onHelp: () => void
@@ -50,6 +53,17 @@ export function StatusBar(p: Props) {
         </span>
       )}
       <span className="sb-gap" />
+      {p.active && (
+        <button
+          className={`sb-current${p.viewed.has(p.active) ? ' is-viewed' : ''}`}
+          onClick={() => p.onToggleViewed(p.active!)}
+          title={`${p.active}: ${p.viewed.has(p.active) ? 'viewed' : 'not viewed'}. Toggle viewed  (v)`}
+          aria-pressed={p.viewed.has(p.active)}
+        >
+          <span aria-hidden="true">{p.viewed.has(p.active) ? '☑' : '☐'}</span>
+          <span className="mono">{p.active.split('/').pop()}</span>
+        </button>
+      )}
       <span className="mono" title="lines added and removed in this view">
         <span className="add">+{add}</span> <span className="del">−{del}</span>
       </span>

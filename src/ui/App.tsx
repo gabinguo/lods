@@ -105,6 +105,7 @@ function Empty({ title, hint }: { title: string; hint?: string }) {
  * they can plainly see unreachable.
  */
 const inHunk = (f: FileDiffMetadata, c: Comment) =>
+  c.lineNumber === 0 ||
   f.hunks.some((h) => {
     const start = c.side === 'additions' ? h.additionStart : h.deletionStart
     const count = c.side === 'additions' ? h.additionCount : h.deletionCount
@@ -311,6 +312,36 @@ export function App() {
     document.getElementById(`file-${path}`)?.scrollIntoView({ block: 'start' })
   }, [])
 
+  // follow the reading position: the current file is the one under the top edge,
+  // but a file just jumped to stays current while it fills the top half, so a
+  // hunk or comment centred near a file's start does not hand `v` the file above
+  const activeRef = useRef(active)
+  activeRef.current = active
+  useEffect(() => {
+    const scroller = document.querySelector<HTMLElement>('.main .scroll')
+    if (!scroller) return
+    let frame = 0
+    const track = () => {
+      frame = 0
+      const box = scroller.getBoundingClientRect()
+      const cards = scroller.querySelectorAll<HTMLElement>('.file[id^="file-"]')
+      let top: string | null = null
+      for (const card of cards) {
+        const r = card.getBoundingClientRect()
+        const path = card.id.slice(5)
+        if (path === activeRef.current && r.bottom > box.top && r.top < box.top + box.height / 2) return
+        if (top === null && r.top <= box.top + 1 && r.bottom > box.top) top = path
+      }
+      if (top !== null && top !== activeRef.current) setActive(top)
+    }
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(track) }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      scroller.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(frame)
+    }
+  }, [loadingDiff, files.length])
+
   const step = useCallback(
     (d: 1 | -1) => {
       if (!files.length) return
@@ -382,7 +413,7 @@ export function App() {
           setActive(named.filePath)
           setExpanded((prev) => (prev.has(named.filePath) ? prev : new Set(prev).add(named.filePath)))
           setRevealFile({ path: named.filePath, id: named.id, nonce: Date.now() })
-          return revealComment(named.filePath, named.id, () => setOrphan(named))
+          return revealComment(named, () => setOrphan(named))
         }
       } else {
         i = i < 0 ? (d === 1 ? 0 : order.length - 1) : (i + d + order.length) % order.length
@@ -392,7 +423,7 @@ export function App() {
       setActive(c.filePath)
       setExpanded((prev) => (prev.has(c.filePath) ? prev : new Set(prev).add(c.filePath)))
       setRevealFile({ path: c.filePath, id: c.id, nonce: Date.now() })
-      revealComment(c.filePath, c.id, () => setOrphan(c))
+      revealComment(c, () => setOrphan(c))
     },
     [commentOrder, comments, lastComment],
   )
@@ -805,7 +836,7 @@ export function App() {
             <div className="orphan-head">
               <span className="mono">{orphan.filePath}</span>
               <span className="dim">
-                line {orphan.startLine ? `${orphan.startLine}–${orphan.lineNumber}` : orphan.lineNumber}
+                {orphan.lineNumber === 0 ? 'whole file' : `line ${orphan.startLine ? `${orphan.startLine}–${orphan.lineNumber}` : orphan.lineNumber}`}
               </span>
               <button className="mini" onClick={() => setOrphan(null)} aria-label="Close">
                 Done
@@ -892,6 +923,8 @@ export function App() {
       comments={visible}
       draftsTotal={draftsTotal}
       offline={offline}
+      active={active}
+      onToggleViewed={toggleViewed}
       onView={setSideView}
       onSubmitReview={submitReview}
       onHelp={() => setHelp(true)}

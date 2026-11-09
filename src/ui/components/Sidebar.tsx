@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useStored } from '../useStored'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
@@ -165,6 +165,10 @@ export function Sidebar(p: Props) {
   const { meta, commit, files, viewed, changedSinceViewed, comments, active, view } = p
   const [pickBase, setPickBase] = useState(false)
   const [shut, setShut] = useState<Set<string>>(new Set())
+  // keep the current file's row on screen as the diff scrolls past it
+  useEffect(() => {
+    document.querySelector('.sidebar li.file-row[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [active])
   // Which of them this view can actually put on a row, so the list can say so
   // rather than letting the reviewer click into a toast.
   const here = useMemo(() => new Set(comments.map((c) => c.id)), [comments])
@@ -325,7 +329,7 @@ export function Sidebar(p: Props) {
                     className={here.has(c.id) ? '' : 'elsewhere'}
                   >
                     <span className="mono dim">
-                      {c.filePath.split('/').pop()}:{c.lineNumber}
+                      {c.filePath.split('/').pop()}{c.lineNumber ? `:${c.lineNumber}` : ''}
                     </span>
                     <span className="preview">{c.body}</span>
                     {c.status === 'draft' && <span className="tag draft-tag">draft</span>}
@@ -403,7 +407,7 @@ export function Sidebar(p: Props) {
                 return (
                   <li
                     key={f.name}
-                    className={`${f.name === active ? 'active' : ''} ${viewed.has(f.name) ? 'viewed' : ''} ${changedSinceViewed.has(f.name) ? 'changed-since' : ''}`}
+                    className={`file-row ${f.name === active ? 'active' : ''} ${viewed.has(f.name) ? 'viewed' : ''} ${changedSinceViewed.has(f.name) ? 'changed-since' : ''}`}
                     onClick={() => p.onFile(f.name)}
                     onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onFile(f.name))}
                     tabIndex={0}

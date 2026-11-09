@@ -155,6 +155,8 @@ function newSideLines(file: FileDiffMetadata): Set<number> {
 export const FileCard = memo(function FileCard(props: Props) {
   const { file, languages, diagnostics: showDiags, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
   const [pending, setPending] = useState<Pending | null>(null)
+  // a comment on the whole file, written in a box at the top of the card
+  const [fileDraft, setFileDraft] = useState(false)
   const [selection, setSelection] = useState<SelectedLineRange | null>(null)
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
   // Reading a whole file beats clicking every "N unmodified lines" separator.
@@ -213,6 +215,7 @@ export const FileCard = memo(function FileCard(props: Props) {
   // Comments of this file in reading order. Walking them is the review's job,
   // not the card's: one owner of "where am I" means the header, the keyboard
   // and the picker can never disagree.
+  const fileThreads = comments.filter((c) => c.lineNumber === 0)
   const threads = [...comments].sort((a, b) => a.lineNumber - b.lineNumber)
   const at = threads.findIndex((c) => c.id === props.currentComment)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -352,7 +355,7 @@ export const FileCard = memo(function FileCard(props: Props) {
   // Memoised for the same reason as the options: a fresh array here is a
   // fresh set of annotations to the renderer, and it rebuilds every row.
   const annotations = useMemo(() => [
-    ...comments.map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
+    ...comments.filter((c) => c.lineNumber > 0).map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
     ...inDiff.map((d) => ({ side: 'additions' as const, lineNumber: d.line, metadata: { diag: d } as Anno })),
     ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
   ] as DiffLineAnnotation<Anno>[], [comments, inDiff, pending])
@@ -365,6 +368,18 @@ export const FileCard = memo(function FileCard(props: Props) {
 
   const header = (
     <span className="row">
+      <button
+        className="expand-file"
+        onClick={(e) => {
+          e.stopPropagation()
+          if (collapsed) props.onExpand()
+          setFolded(false)
+          setFileDraft(true)
+        }}
+        title="Comment on this file as a whole"
+      >
+        Comment on file
+      </button>
       {canExpand && (
         <button
           className="expand-file"
@@ -480,6 +495,25 @@ export const FileCard = memo(function FileCard(props: Props) {
         props.onTokenMenu({ path: file.name, line: at.line, col: at.col, symbol: at.symbol, x: e.clientX, y: e.clientY })
       }}
     >
+      {(fileThreads.length > 0 || fileDraft) && (
+        <div className="file-notes">
+          {fileThreads.map((c) => (
+            <Thread key={c.id} comment={c} onUpdate={props.onUpdate} onReply={props.onReply} onDelete={props.onDelete} />
+          ))}
+          {fileDraft && (
+            <CommentBox
+              heading={`Commenting on ${file.name}`}
+              placeholder="Comment on the whole file… (⇧↵ to post, Esc to cancel)"
+              submitLabel="Comment"
+              onSubmit={(body) => {
+                props.onAdd({ filePath: file.name, side: 'additions', lineNumber: 0, lineContent: '', body })
+                setFileDraft(false)
+              }}
+              onCancel={() => setFileDraft(false)}
+            />
+          )}
+        </div>
+      )}
       <div
         ref={host}
         // pressing starts a selection or a click: a hover card open from before is in the way of both

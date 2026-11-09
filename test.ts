@@ -113,6 +113,14 @@ const single = await app.request('/api/comments', {
   body: JSON.stringify({ filePath: 'a.ts', side: 'additions', startLine: 12, lineNumber: 12, lineContent: 'x', body: 'one' }),
 })
 assert.equal((await single.json()).startLine, undefined, 'a one-line range is stored as a plain line')
+// line 0 is a comment on the whole file, not a missing line
+const whole = await app.request('/api/comments', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ filePath: 'a.ts', side: 'additions', lineNumber: 0, body: 'split this file' }),
+})
+assert.equal(whole.status, 201, 'a file comment is accepted')
+assert.equal((await whole.json()).lineNumber, 0)
 assert.equal((await (await app.request('/api/comments')).json())[0].status, 'open')
 
 // --- comments written before reviews were scoped join the branch in progress ---

@@ -1,4 +1,5 @@
 import { LINE_ROW, lineOf } from './diffDom'
+import { lineOffset } from './components/Ruler'
 
 export interface Cursor {
   path: string
@@ -92,8 +93,12 @@ function flash(el: HTMLElement) {
  * Bring one comment thread on screen. A card that has not been painted yet has
  * no thread to scroll to, so bring the file into view and retry once it renders.
  */
-export function revealComment(path: string, id: string, onMiss?: () => void, depth = 0) {
-  const el = document.getElementById(`comment-${id}`)
+export function revealComment(
+  c: { filePath: string; id: string; lineNumber: number; side: 'additions' | 'deletions' },
+  onMiss?: () => void,
+  depth = 0,
+) {
+  const el = document.getElementById(`comment-${c.id}`)
   // A thread in a card the virtualizer has not painted is in the DOM but has
   // no box, and scrolling to it goes nowhere. Zero height means "not ready".
   if (el && el.getBoundingClientRect().height > 0) {
@@ -104,11 +109,18 @@ export function revealComment(path: string, id: string, onMiss?: () => void, dep
     flash(el)
     return
   }
-  const card = document.getElementById(`file-${path}`)
+  const card = document.getElementById(`file-${c.filePath}`)
   // Out of retries with nothing to show: the comment sits on a line this diff
   // does not contain — written against an older version of the file. Say so,
   // instead of leaving the reviewer pressing a key that appears to do nothing.
   if (!card || depth > 5) return onMiss?.()
-  card.scrollIntoView({ block: 'start' })
-  requestAnimationFrame(() => requestAnimationFrame(() => revealComment(path, id, onMiss, depth + 1)))
+  // rows inside a card are virtualized too: a thread far down a long file is
+  // only painted once its own line is on screen, so go to the line, not the card
+  const scroller = card.closest<HTMLElement>('.scroll')
+  const offset = c.lineNumber ? lineOffset(card, c.lineNumber, c.side) : undefined
+  if (scroller && offset !== undefined) {
+    const top = card.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + offset
+    scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 2) })
+  } else card.scrollIntoView({ block: 'start' })
+  requestAnimationFrame(() => requestAnimationFrame(() => revealComment(c, onMiss, depth + 1)))
 }

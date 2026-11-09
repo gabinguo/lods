@@ -60,7 +60,7 @@ export interface Comment {
   commit: string
   filePath: string
   side: 'deletions' | 'additions'
-  /** last line of the comment; for a range comment this is the end */
+  /** last line of the comment; for a range comment this is the end; 0 for the whole file */
   lineNumber: number
   /** first line when the comment covers several lines; absent for a single line */
   startLine?: number

@@ -17,7 +17,7 @@ const ago = (t: number) => {
   return `${Math.floor(s / 86400)}d ago`
 }
 
-const where = (c: Comment) => (c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`)
+const where = (c: Comment) => (c.lineNumber === 0 ? 'whole file' : c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`)
 
 export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
   const [mode, setMode] = useState<'view' | 'edit' | 'reply'>('view')

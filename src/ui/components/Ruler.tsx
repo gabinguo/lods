@@ -21,6 +21,23 @@ interface Mark { top: number; height: number; kind: Kind }
 type LinePos = { top: number; height: number } | undefined
 type Positioned = { getLinePosition(line: number, side?: SelectionSide): LinePos }
 
+/** the renderer instance painting one file card, and its container */
+function instanceIn(virtualizer: unknown, card: HTMLElement): [HTMLElement, Positioned] | undefined {
+  // shortcut: reaches into the virtualizer's private map of rendered files; if a library update renames it, the ruler shows no marks and comment jumps fall back to the card top
+  const observers = (virtualizer as { observers?: Map<HTMLElement, Positioned> } | null)?.observers
+  return observers && [...observers].find(([el]) => card.contains(el))
+}
+
+// the mounted ruler's virtualizer, so code outside the scroller can ask where a line will be
+let mounted: unknown = null
+
+/** where a line sits, in px from the top of its file card, painted yet or not */
+export function lineOffset(card: HTMLElement, line: number, side: SelectionSide): number | undefined {
+  const entry = instanceIn(mounted, card)
+  const pos = entry?.[1].getLinePosition(line, side)
+  return pos && entry![0].getBoundingClientRect().top - card.getBoundingClientRect().top + pos.top
+}
+
 interface Props {
   files: FileDiffMetadata[]
   comments: Comment[]
@@ -28,6 +45,7 @@ interface Props {
 
 export function Ruler({ files, comments }: Props) {
   const virtualizer = useVirtualizer()
+  mounted = virtualizer
   const [path, setPath] = useState<string | null>(null)
   const [view, setView] = useState({ top: 0, height: 0, right: 0 })
   const [marks, setMarks] = useState<Mark[]>([])
@@ -78,9 +96,7 @@ export function Ruler({ files, comments }: Props) {
     const card = path ? cardOf(path) : null
     if (!file || !card || !virtualizer) return setMarks([])
     const measure = () => {
-      // shortcut: reaches into the virtualizer's private map of rendered files; if a library update renames it, the ruler shows no marks
-      const observers = (virtualizer as unknown as { observers?: Map<HTMLElement, Positioned> }).observers
-      const entry = observers && [...observers].find(([el]) => card.contains(el))
+      const entry = instanceIn(virtualizer, card)
       if (!entry) return setMarks([])
       const [container, instance] = entry
       const cardBox = card.getBoundingClientRect()
@@ -88,7 +104,7 @@ export function Ruler({ files, comments }: Props) {
       const spans: Span[] = [...changeSpans(file)]
       if (currentMatch?.path === path) spans.push(...matchSpans(file, currentMatch.text))
       for (const c of comments) {
-        if (c.filePath === path) spans.push({ side: c.side, from: c.startLine ?? c.lineNumber, to: c.lineNumber, kind: 'comment' })
+        if (c.filePath === path && c.lineNumber) spans.push({ side: c.side, from: c.startLine ?? c.lineNumber, to: c.lineNumber, kind: 'comment' })
       }
       for (const d of diagsByPath.get(path!) ?? []) {
         spans.push({ side: 'additions', from: d.line, to: d.line, kind: d.severity === 'error' ? 'error' : 'warning' })

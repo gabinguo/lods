@@ -204,7 +204,8 @@ export function createApp(opts: { clientDir: string; base: string | null; config
 
   app.post('/api/comments', async (c) => {
     const b = await c.req.json<Partial<Comment>>()
-    if (!b.filePath || !b.side || !b.lineNumber || !b.body) return c.json({ error: 'filePath, side, lineNumber, body required' }, 400)
+    // lineNumber 0 is a comment on the whole file
+    if (!b.filePath || !b.side || b.lineNumber == null || b.lineNumber < 0 || !b.body) return c.json({ error: 'filePath, side, lineNumber, body required' }, 400)
     const comment: Comment = {
       id: crypto.randomUUID(),
       review: review(),

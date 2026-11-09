@@ -16,6 +16,7 @@ Use the port from the earlier `lods` output if it was not 4747.
 
 Each comment carries `filePath`, `lineNumber`, `side` (`additions` = the new
 version, `deletions` = the old one), `lineContent`, `body`, and `status`.
+`lineNumber: 0` means the comment is on the whole file, with no line or `lineContent`.
 
 **Only act on `status: "open"`.** A `draft` is a half-written thought the
 reviewer has not submitted; leave it alone. A `resolved` one is already handled.

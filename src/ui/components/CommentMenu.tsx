@@ -41,7 +41,7 @@ export function CommentMenu({ at, threads, current, onPick, onClose }: Props) {
       <div className="symbol-menu-title">{threads.length} comments in this file</div>
       {threads.map((c, i) => (
         <button key={c.id} onClick={() => onPick(i)} title={c.body} aria-current={c.id === current ? 'true' : undefined}>
-          <span className="mono dim">{c.startLine ? `${c.startLine}–${c.lineNumber}` : c.lineNumber}</span>
+          <span className="mono dim">{c.lineNumber === 0 ? 'file' : c.startLine ? `${c.startLine}–${c.lineNumber}` : c.lineNumber}</span>
           <span className="preview">{c.body}</span>
           {c.status === 'draft' && <span className="tag draft-tag">draft</span>}
           {c.status === 'resolved' && <span className="tag">resolved</span>}
