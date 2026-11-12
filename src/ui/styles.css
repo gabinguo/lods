@@ -150,6 +150,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .status-bar button:active:not(:disabled) { transform: none; }
 .status-bar button:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: -1px; }
 .status-bar .sb-draft { font-weight: 600; }
+.status-bar .sb-blame { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
 .status-bar .sb-current { max-width: 40ch; }
 .status-bar .sb-current .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-bar .sb-current.is-viewed { opacity: .75; }

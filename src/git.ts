@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
-import type { Commit } from './types.js'
+import type { Blame, Commit } from './types.js'
 
 const MAX = 50 * 1024 * 1024
 // Force plain unified diff regardless of user config (difftastic, color.ui, ...).
@@ -73,6 +73,9 @@ export function commitDiff(sha: string, exclude?: string[]): string {
   return git(['show', '--format=', '-p', ...DIFF_FLAGS, '--end-of-options', sha, ...(paths.length ? ['--', ...paths] : [])])
 }
 
+/** The old side of the range diff: where the branch left base, or HEAD without one. */
+export const rangeFrom = (base: string | null) => (base ? git(['merge-base', '--end-of-options', base, 'HEAD']).trim() : 'HEAD')
+
 /**
  * Whole-range diff. With a base: base -> worktree (merge-base when base is a
  * branch, so upstream commits don't pollute the review). Without: HEAD -> worktree.
@@ -84,13 +87,31 @@ export function rangeDiff(base: string | null, exclude?: string[]): string {
   if (base && base.includes('..')) {
     return git(['diff', ...DIFF_FLAGS, '--end-of-options', base, ...sep])
   }
-  const from = base ? git(['merge-base', '--end-of-options', base, 'HEAD']).trim() : 'HEAD'
+  const from = rangeFrom(base)
   const patch = git(['diff', ...DIFF_FLAGS, '--end-of-options', from, ...sep])
   const untracked = untrackedDiff(exclude)
   return untracked ? `${patch}\n${untracked}` : patch
 }
 
 const OID = /^[0-9a-f]{4,64}$/
+
+/**
+ * Who last touched one line, at a revision or (rev null) in the worktree.
+ * Null when git cannot blame it: an untracked file, a line past the end.
+ */
+export function blameLine(path: string, line: number, rev: string | null): Blame | null {
+  // blame takes no --end-of-options on older git: refuse a revision that would read as a flag
+  if (rev?.startsWith('-')) return null
+  try {
+    const out = git(['-C', repoRoot(), 'blame', '--porcelain', '-L', `${line},${line}`, ...(rev ? [rev] : []), '--', path])
+    const [head, ...rest] = out.split('\n')
+    const sha = head.split(' ')[0]
+    const field = (k: string) => rest.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? ''
+    return { sha, author: field('author'), time: Number(field('author-time')), summary: field('summary'), uncommitted: /^0+$/.test(sha) }
+  } catch {
+    return null
+  }
+}
 
 /** Contents of a git blob, or null when the object is not in the database. */
 export function blobContent(oid: string): string | null {

@@ -32,6 +32,8 @@ interface Props {
   onFile: (path: string) => void
   /** Jump the review to one comment thread. */
   onComment: (id: string) => void
+  /** copy every unresolved comment as a prompt for a coding agent */
+  onCopyForAgent: () => void
   diffStyle: DiffStyle
   onDiffStyle: (s: DiffStyle) => void
   theme: ThemeChoice
@@ -312,6 +314,11 @@ export function Sidebar(p: Props) {
         <section className="all-comments">
           <h3 className="files-head">
             <span>Comments <span className="dim">{p.allComments.length} in all</span></span>
+            {p.allComments.length > 0 && (
+              <button onClick={p.onCopyForAgent} title="Copy every unresolved comment as a Markdown prompt for a coding agent">
+                Copy for AI
+              </button>
+            )}
           </h3>
           {p.allComments.length === 0 && <p className="panel-empty dim">No comments yet. Press <kbd>c</kbd> on a line to write one.</p>}
           {p.allComments.length > 0 && (

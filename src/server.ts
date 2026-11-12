@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { compress } from 'hono/compress'
-import { GitError, blobContent, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
+import { GitError, blameLine, blobContent, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore } from './store.js'
 import { Workspace } from './lang.js'
 import { LspClient } from './lsp.js'
@@ -296,6 +296,42 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     } catch (e) {
       return c.json({ error: scrub((e as Error).message) }, 422)
     }
+  })
+
+  /**
+   * Blame for one line of the diff being reviewed. The revision follows from
+   * the view, never from the client: the new side of a commit is that commit,
+   * its old side the parent; the new side of the range is the worktree, its old
+   * side the base. A review round is a tree, not a commit, so its old side has no blame.
+   */
+  app.get('/api/blame', (c) => {
+    const path = c.req.query('path') ?? ''
+    const line = Number(c.req.query('line'))
+    const side = c.req.query('side')
+    const commit = c.req.query('commit') ?? 'all'
+    if (!path || !insideRepo(path) || !Number.isInteger(line) || line < 1) return c.json({ error: 'bad path or line' }, 400)
+    const old = side === 'deletions'
+    let rev: string | null
+    if (commit.startsWith('since')) {
+      if (old || commit.includes('..')) return c.json(null)
+      rev = null
+    } else if (commit !== 'all') {
+      if (!/^[0-9a-f]{4,64}$/.test(commit)) return c.json({ error: 'bad commit' }, 400)
+      rev = old ? `${commit}^` : commit
+    } else if (base?.includes('..')) {
+      const [from, to] = base.split('..')
+      rev = old ? from || 'HEAD' : to || null
+    } else {
+      if (!old) rev = null
+      else {
+        try {
+          rev = rangeFrom(base)
+        } catch {
+          return c.json(null)
+        }
+      }
+    }
+    return c.json(blameLine(path, line, rev))
   })
 
   app.get('/api/file', (c) => {

@@ -13,8 +13,8 @@ interface Props {
   file: FileDiffMetadata
   /** what was selected when Cmd+F was pressed; a new nonce re-seeds the box */
   seed: { text: string; nonce: number }
-  /** unfold the card, so the match has a row to land on */
-  onOpen: (path: string) => void
+  /** unfold the card, so the match has a row to land on; `whole` shows the unchanged runs too */
+  onOpen: (path: string, whole?: boolean) => void
   onClose: () => void
 }
 
@@ -81,7 +81,7 @@ export function FindBar({ file, seed, onOpen, onClose }: Props) {
     const c = card()
     const s = scroller()
     if (!current || !c || !s) return
-    if (c.matches('.is-folded, .is-collapsed')) onOpen(file.name)
+    if (c.matches('.is-folded, .is-collapsed') || (current.gap && !c.hasAttribute('data-whole'))) onOpen(file.name, current.gap)
     // a beat for an unfolded card to lay out its rows first
     const t = setTimeout(() => revealHit(card() ?? c, current, s, () => {
       // a long line scrolls sideways inside its column: bring the word itself into view

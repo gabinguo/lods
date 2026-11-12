@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parsePatchFiles, type FileDiffMetadata } from '@pierre/diffs'
 import { Virtualizer } from '@pierre/diffs/react'
-import type { Comment, Meta } from '../types'
+import type { Blame, Comment, Meta } from '../types'
 import { api } from './api'
 import { Sidebar, type View } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -25,6 +25,7 @@ import { EMPTY_SCOPE, isNarrowed, scoper, type Scope } from './scope'
 import { Thread } from './components/Thread'
 import { Overlay } from './components/Overlay'
 import { Logo } from './components/Logo'
+import { agentPrompt } from './agentPrompt'
 import { DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } from './components/theme'
 
 export type DiffStyle = 'split' | 'unified'
@@ -123,6 +124,7 @@ export function App() {
   const [comments, setComments] = useState<Comment[]>([])
   useEffect(installSelectionMatches, [])
   const [active, setActive] = useState<string | null>(null)
+  const [foldOne, setFoldOne] = useState<{ path: string; nonce: number } | null>(null)
   const [viewedAll, setViewedAll] = useState<Record<string, string[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   // A fold-everything broadcast. Nonce-keyed so repeating the same request
@@ -151,6 +153,24 @@ export function App() {
   // a tab that looks live. Polls stay silent about a blip, the strip says so.
   const [offline, setOffline] = useState(false)
   const cursor = useRef<Cursor | null>(null)
+  // the same cursor as state, for what shows it: the status bar's blame
+  const [focus, setFocus] = useState<Cursor | null>(null)
+  const moveCursor = useCallback((c: Cursor | null) => {
+    cursor.current = c
+    setFocus(c)
+  }, [])
+  // blame of the focused line; a beat of delay so walking with n/p does not fire a git run per stop
+  const [blame, setBlame] = useState<Blame | null>(null)
+  useEffect(() => {
+    setBlame(null)
+    if (!focus) return
+    let live = true
+    const t = setTimeout(() => api.blame(focus.path, focus.line, focus.side, commit).then((b) => live && setBlame(b)).catch(() => {}), 120)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [focus, commit])
   const [commentAt, setCommentAt] = useState<{ at: Cursor; nonce: number } | null>(null)
   const sym = useSymbols()
 
@@ -355,10 +375,10 @@ export function App() {
     const scroller = document.querySelector<HTMLElement>('.main .scroll')
     if (!scroller) return
     jumpHunk(scroller, d, (c) => {
-      cursor.current = c
+      moveCursor(c)
       setActive(c.path)
     })
-  }, [])
+  }, [moveCursor])
 
   // Comments in reading order — file order first, then line — so ] and [ walk
   // the review the way the eye does rather than the order they were written in.
@@ -389,7 +409,7 @@ export function App() {
   // Jumping to one opens the file first — landing on a closed summary row is
   // the same as not jumping at all. The id rides along so the file's own
   // header nav carries on from the thread you landed on rather than restarting.
-  const [revealFile, setRevealFile] = useState<{ path: string; id: string; nonce: number } | null>(null)
+  const [revealFile, setRevealFile] = useState<{ path: string; id: string; nonce: number; whole?: boolean } | null>(null)
   const jumpComment = useCallback(
     (d: 1 | -1, id?: string) => {
       // Only the walk needs somewhere to walk. Naming one directly must still
@@ -449,9 +469,9 @@ export function App() {
   // quick open names one file: open it whether folded, viewed or collapsed for size,
   // or it lands on a one-line summary that is hard to spot in the list
   const openFile = useCallback(
-    (path: string) => {
+    (path: string, whole = false) => {
       setExpanded((prev) => (prev.has(path) ? prev : new Set(prev).add(path)))
-      setRevealFile({ path, id: '', nonce: Date.now() })
+      setRevealFile({ path, id: '', nonce: Date.now(), whole })
       scrollTo(path)
     },
     [scrollTo],
@@ -479,12 +499,12 @@ export function App() {
       if (c && c.commit !== commit) {
         setCommit(c.commit)
         setActive(null)
-        cursor.current = null
+        moveCursor(null)
         return setPendingJump(id)
       }
       jumpComment(1, id)
     },
-    [comments, commit, jumpComment],
+    [comments, commit, jumpComment, moveCursor],
   )
 
   // Progress is remembered per view and kept on the server, so closing the
@@ -594,6 +614,16 @@ export function App() {
     setCommentAt({ at, nonce: Date.now() })
   }, [scrollTo])
 
+  const copyForAgent = useCallback(() => {
+    const text = agentPrompt(comments, meta?.branch ?? '')
+    if (!text) return setToast('no unresolved comments to copy')
+    const n = comments.filter((c) => c.status !== 'resolved').length
+    navigator.clipboard.writeText(text).then(
+      () => setToast(`copied ${n} comment${n > 1 ? 's' : ''} for an AI agent`),
+      () => setToast('could not write to the clipboard'),
+    )
+  }, [comments, meta?.branch])
+
   // The palette and the key map are the same actions reached two ways, so the
   // list is built from the handlers the keys already call.
   const commands = useMemo<Command[]>(
@@ -610,10 +640,11 @@ export function App() {
       { id: 'explorer', label: 'Show the Explorer', run: () => (setSideView('files'), setSideOpen(true)) },
       { id: 'rounds', label: 'Show rounds and commits', run: () => (setSideView('review'), setSideOpen(true)) },
       { id: 'allcomments', label: 'Show every comment', run: () => (setSideView('comments'), setSideOpen(true)) },
+      { id: 'copy-agent', label: 'Copy unresolved comments as an AI agent prompt', run: copyForAgent },
       { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
       { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
     ],
-    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, setSideView, setSideOpen, setScope, markShownViewed],
+    [diffStyle, setDiffStyle, setTheme, toggleFoldAll, markReviewed, submitReview, setSideView, setSideOpen, setScope, markShownViewed, copyForAgent],
   )
 
   useKeys(
@@ -627,6 +658,12 @@ export function App() {
         '[': () => jumpComment(-1),
         c: commentHere,
         v: () => active && toggleViewed(active),
+        x: () => {
+          if (!active) return
+          setFoldOne({ path: active, nonce: Date.now() })
+          // keep the header where the eye is: folding from mid-file would leave the card far above
+          requestAnimationFrame(() => document.getElementById(`file-${active}`)?.scrollIntoView({ block: 'start' }))
+        },
         s: () => setDiffStyle((s) => (s === 'split' ? 'unified' : 'split')),
         t: () => setTheme((t) => (t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light')),
         a: toggleFoldAll,
@@ -645,7 +682,7 @@ export function App() {
         Escape: () => (help ? setHelp(false) : sym.close()),
         Backspace: sym.back,
       }),
-      [step, hunk, jumpComment, commentHere, active, toggleViewed, markReviewed, submitReview, toggleFoldAll, help, sym.close, sym.back, setDiffStyle, setTheme],
+      [step, hunk, jumpComment, commentHere, active, toggleViewed, setFoldOne, markReviewed, submitReview, toggleFoldAll, help, sym.close, sym.back, setDiffStyle, setTheme],
     ),
   )
 
@@ -699,7 +736,7 @@ export function App() {
         onCommit={(c) => {
           setCommit(c)
           setActive(null)
-          cursor.current = null
+          moveCursor(null)
           resetHunkCursor(document.querySelector<HTMLElement>('.main .scroll'))
         }}
         files={files}
@@ -711,6 +748,7 @@ export function App() {
         changedSinceViewed={changedSinceViewed}
         comments={visible}
         allComments={comments}
+        onCopyForAgent={copyForAgent}
         draftsTotal={draftsTotal}
         draftsHere={visible.filter((c) => c.status === 'draft').length}
         onFile={scrollTo}
@@ -753,6 +791,7 @@ export function App() {
                 themeType={theme}
                 codeTheme={codeTheme}
                 foldAll={foldAll}
+                toggleFold={foldOne?.path === f.name ? foldOne : null}
                 viewed={viewed.has(f.name)}
                 changedSinceViewed={changedSinceViewed.has(f.name)}
                 collapsed={collapsed.has(f.name)}
@@ -770,7 +809,7 @@ export function App() {
                 onUpdate={(id, fields) => api.updateComment(id, fields).then(upsert).catch(failed('update that comment'))}
                 onReply={(id, body) => api.reply(id, body).then(upsert).catch(failed('post that reply'))}
                 onDelete={(id) => api.deleteComment(id).then(() => setComments((p) => p.filter((c) => c.id !== id))).catch(failed('delete that comment'))}
-                onCursor={(c) => (cursor.current = c)}
+                onCursor={moveCursor}
                 onTokenClick={sym.tokenClick}
                 onTokenEnter={sym.tokenEnter}
                 onTokenLeave={sym.tokenLeave}
@@ -893,6 +932,7 @@ export function App() {
             <tr><td><kbd>]</kbd> / <kbd>[</kbd></td><td>next / previous comment</td></tr>
             <tr><td><kbd>c</kbd></td><td>comment on the current change</td></tr>
             <tr><td><kbd>v</kbd></td><td>toggle viewed on current file</td></tr>
+            <tr><td><kbd>x</kbd></td><td>collapse / expand current file</td></tr>
             <tr><td><kbd>/</kbd></td><td>filter files</td></tr>
             <tr><td><kbd>o</kbd></td><td>review scope: which folders are in the review</td></tr>
             <tr><td><kbd>m</kbd></td><td>mark a review round (enables “since round N”)</td></tr>
@@ -923,6 +963,7 @@ export function App() {
       comments={visible}
       draftsTotal={draftsTotal}
       offline={offline}
+      blame={focus && blame ? { line: focus.line, ...blame } : null}
       active={active}
       onToggleViewed={toggleViewed}
       onView={setSideView}

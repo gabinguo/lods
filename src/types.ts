@@ -72,3 +72,14 @@ export interface Comment {
   createdAt: number
   replies: Reply[]
 }
+
+/** who last touched one line */
+export interface Blame {
+  sha: string
+  author: string
+  /** unix seconds */
+  time: number
+  summary: string
+  /** the line is in the worktree but in no commit yet */
+  uncommitted: boolean
+}

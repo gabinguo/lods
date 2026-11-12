@@ -8,18 +8,35 @@ import { rangesIn } from './selectionMatches'
 
 export type Side = 'additions' | 'deletions'
 /** one occurrence: the line it sits on, and which occurrence on that line it is */
-export interface Hit { side: Side; line: number; nth: number }
+export interface Hit {
+  side: Side
+  line: number
+  nth: number
+  /** an unchanged line between hunks: only on screen once the whole file is shown */
+  gap?: boolean
+}
 
 export function searchFile(file: FileDiffMetadata, term: string, matchCase: boolean): Hit[] {
   if (!term) return []
   const needle = matchCase ? term : term.toLowerCase()
   const out: Hit[] = []
-  const scan = (side: Side, text: string | undefined, line: number) => {
+  const scan = (side: Side, text: string | undefined, line: number, gap = false) => {
     const hay = (matchCase ? text ?? '' : (text ?? '').toLowerCase()).replace(/\r?\n$/, '')
     let nth = 0
-    for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + needle.length)) out.push({ side, line, nth: nth++ })
+    for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + needle.length)) {
+      out.push(gap ? { side, line, nth: nth++, gap } : { side, line, nth: nth++ })
+    }
+  }
+  // a whole-file diff holds every new-side line, so the unchanged runs between
+  // hunks can be searched too; a hunk-only diff has nothing there to search
+  let next = 1
+  const gapTo = (end: number) => {
+    if (file.isPartial) return
+    for (; next < end; next++) scan('additions', file.additionLines[next - 1], next, true)
   }
   for (const h of file.hunks) {
+    gapTo(h.additionStart)
+    next = Math.max(next, h.additionStart + h.additionCount)
     for (const b of h.hunkContent) {
       const add = h.additionStart + b.additionLineIndex - h.additionLineIndex
       const del = h.deletionStart + b.deletionLineIndex - h.deletionLineIndex
@@ -32,6 +49,7 @@ export function searchFile(file: FileDiffMetadata, term: string, matchCase: bool
       }
     }
   }
+  gapTo(file.additionLines.length + 1)
   return out
 }
 
@@ -50,7 +68,8 @@ function rows(card: HTMLElement): Row[] {
     const alt = el.dataset.altLine ? Number(el.dataset.altLine) : null
     const type = el.dataset.lineType ?? ''
     if (type === 'change-deletion') return { el, add: null, del: n, copy: false }
-    if (type !== 'context') return { el, add: n, del: null, copy: false }
+    // rows opened from an unchanged run are `context-expanded`, numbered like context
+    if (!type.startsWith('context')) return { el, add: n, del: null, copy: false }
     const left = !!el.closest('[data-deletions]')
     return { el, add: left ? alt : n, del: left ? n : alt, copy: left }
   })
@@ -92,7 +111,11 @@ export function revealHit(card: HTMLElement, hit: Hit, scroller: HTMLElement, do
       const view = scroller.getBoundingClientRect()
       // leave it alone when already readable: jumping on every keystroke is disorienting
       // vertical only: scrollIntoView would also slide the code sideways to the row's far edge
-      if (box.top < view.top + 40 || box.bottom > view.bottom - 40) scroller.scrollBy({ top: box.top - view.top - view.height / 2 })
+      if (box.top < view.top + 40 || box.bottom > view.bottom - 40) {
+        scroller.scrollBy({ top: box.top - view.top - view.height / 2 })
+        // look again: a card just switched to whole file is still laying out, and shifts the row after the scroll
+        if (depth <= 12) return void setTimeout(() => seek(depth + 1), 60)
+      }
       return done()
     }
     if (depth > 12) return done()

@@ -1,4 +1,4 @@
-import type { Comment, Meta, Patchset } from '../types'
+import type { Blame, Comment, Meta, Patchset } from '../types'
 import type { Scope } from './scope'
 
 const json = async <T>(r: Response): Promise<T> => {
@@ -30,6 +30,8 @@ export const api = {
   setViewed: (view: string, files: string[]) => send('PUT', '/api/viewed', { view, files }).then(json<Record<string, string[]>>),
   setBase: (base: string | null) => send('PUT', '/api/base', { base }).then(json<{ base: string | null }>),
   markRound: () => send('POST', '/api/patchsets').then(json<Patchset>),
+  blame: (path: string, line: number, side: string, commit: string) =>
+    fetch(`/api/blame?${q({ path, line, side, commit })}`).then(json<Blame | null>),
   submitReview: () => send('POST', '/api/review/submit').then(json<{ published: number }>),
 }
 

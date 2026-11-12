@@ -270,6 +270,16 @@ assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request
     'additions:13#0', 'additions:13#1', 'additions:14#0', 'additions:14#1', 'deletions:41#0', 'additions:42#0', 'additions:42#1'], 'every occurrence, by its own side\'s line number')
   assert.deepEqual(at('KEEP'), ['additions:10#0', 'additions:13#0', 'additions:14#0'], 'case is ignored by default')
   assert.deepEqual(at('KEEP', true), [], 'and matched when asked')
+
+  // a whole-file diff also finds unchanged lines between hunks, flagged so the card can show them
+  const { parseDiffFromFile } = await import('@pierre/diffs')
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`)
+  const changed = lines.map((l, i) => (i === 0 || i === 29 ? `${l} edited` : l))
+  const whole = parseDiffFromFile({ name: 'w.ts', contents: lines.join('\n') + '\n' }, { name: 'w.ts', contents: changed.join('\n') + '\n' })
+  const hits = (term: string) => searchFile(whole, term, false).map((h) => `${h.line}${h.gap ? ' gap' : ''}`)
+  assert.deepEqual(hits('line 15'), ['15 gap'], 'an unchanged line far from any change is found')
+  assert.deepEqual(hits('edited'), ['1', '30'], 'changed lines are not gaps')
+  assert.deepEqual(hits('line 2'), ['2', ...Array.from({ length: 6 }, (_, i) => `${20 + i} gap`), '26', '27', '28', '29'], 'hunk and gap hits come in line order, each once')
 }
 
 // --- quick open matches the way an editor's does: letters in order, not a substring ---
@@ -339,6 +349,25 @@ assert.deepEqual(totalStat([oneFile, oneFile]), { add: 10, del: 2 }, 'and a tota
 // --- commit listing ---
 assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
 
+// --- blame of one line follows the view: worktree and base for the range, the commit and its parent for one commit ---
+{
+  write('blame.ts', 'x\ny\n')
+  git('add', 'blame.ts')
+  git('commit', '-qm', 'blame me')
+  const sha = git('rev-parse', 'HEAD').trim()
+  write('blame.ts', 'x\nchanged\n')
+  const app = createApp({ clientDir: repo, base: null })
+  const blame = async (q: string) => (await app.request(`/api/blame?${q}`)).json()
+  assert.equal((await blame('path=blame.ts&line=1&side=additions&commit=all')).summary, 'blame me', 'an unchanged worktree line names its commit')
+  assert.equal((await blame('path=blame.ts&line=2&side=additions&commit=all')).uncommitted, true, 'an edited worktree line is not committed yet')
+  assert.equal((await blame('path=blame.ts&line=2&side=deletions&commit=all')).summary, 'blame me', 'the old side blames the base')
+  assert.equal((await blame(`path=blame.ts&line=2&side=additions&commit=${sha}`)).summary, 'blame me', 'a commit view blames that commit')
+  assert.equal(await blame('path=blame.ts&line=1&side=deletions&commit=since:1'), null, 'a review round has no old-side blame')
+  assert.equal((await app.request('/api/blame?path=../x&line=1&side=additions')).status, 400, 'a path outside the repository is refused')
+  assert.equal((await app.request('/api/blame?path=blame.ts&line=1&side=additions&commit=--output=x')).status, 400, 'a commit that is not an id is refused')
+  git('checkout', '--', 'blame.ts')
+}
+
 process.chdir(tmpdir())
 // --- review scope: folders in or out, deeper choices win, patterns hide on top ---
 const { toggle, ruled, scoper, globRe, TEST_GLOBS } = await import('./src/ui/scope.js')
@@ -356,6 +385,19 @@ assert.ok(!globRe('src/*.ts').test('src/ui/a.ts'), 'a single star stays in one f
 assert.ok(globRe('src/**/*.ts').test('src/a.ts') && globRe('src/**/*.ts').test('src/ui/a.ts'), 'a double star crosses any number')
 const keep = scoper({ rules: [], hide: TEST_GLOBS })
 assert.ok(keep('src/ui/App.tsx') && !keep('src/ui/App.test.tsx') && !keep('tests/e2e.ts') && !keep('test.ts'), 'hiding tests keeps the code')
+
+// --- copy for an AI agent: unresolved comments, located and quoted ---
+const { agentPrompt } = await import('./src/ui/agentPrompt.js')
+const base = { review: 'b', commit: 'all', side: 'additions' as const, createdAt: 0, replies: [] }
+const prompt = agentPrompt([
+  { ...base, id: '1', filePath: 'b.ts', lineNumber: 9, startLine: 7, lineContent: 'x()', body: 'rename x', status: 'open' },
+  { ...base, id: '2', filePath: 'a.ts', lineNumber: 0, lineContent: '', body: 'split this file', status: 'draft', replies: [{ id: 'r', author: 'bob', body: 'ok', createdAt: 0 }] },
+  { ...base, id: '3', filePath: 'a.ts', lineNumber: 3, lineContent: 'y', body: 'done already', status: 'resolved' },
+], 'feat')
+assert.ok(prompt.indexOf('## 1. a.ts\n') < prompt.indexOf('## 2. b.ts:7-9'), 'sorted by file, range and whole-file locations')
+assert.ok(prompt.includes('```\nx()\n```') && prompt.includes('> reply from bob: ok'), 'quotes the code and the replies')
+assert.ok(!prompt.includes('done already'), 'resolved comments are left out')
+assert.equal(agentPrompt([], 'feat'), '', 'nothing to copy is empty')
 
 rmSync(repo, { recursive: true, force: true })
 rmSync(stateHome, { recursive: true, force: true })

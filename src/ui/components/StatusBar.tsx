@@ -1,5 +1,6 @@
 import type { FileDiffMetadata } from '@pierre/diffs'
-import type { Comment, Meta } from '../../types'
+import type { Blame, Comment, Meta } from '../../types'
+import { ago } from '../ago'
 import type { View } from './Sidebar'
 import { totalStat } from '../diffStat'
 
@@ -11,6 +12,8 @@ interface Props {
   draftsTotal: number
   /** the server stopped answering — the review on screen is a snapshot */
   offline: boolean
+  /** git blame of the line the cursor is on */
+  blame: (Blame & { line: number }) | null
   /** the file under the top of the diff, the one `v` ticks */
   active: string | null
   onToggleViewed: (path: string) => void
@@ -50,6 +53,14 @@ export function StatusBar(p: Props) {
       {p.offline && (
         <span className="sb-offline" role="status" title="The lods server is not answering. Nothing you write can be saved until it is back.">
           server not answering
+        </span>
+      )}
+      {p.blame && (
+        <span
+          className="sb-blame"
+          title={p.blame.uncommitted ? `line ${p.blame.line}: not committed yet` : `line ${p.blame.line}: ${p.blame.sha.slice(0, 8)} · ${p.blame.author} · ${new Date(p.blame.time * 1000).toLocaleString()}\n${p.blame.summary}`}
+        >
+          {p.blame.uncommitted ? 'not committed yet' : `${p.blame.author}, ${ago(p.blame.time * 1000)} · ${p.blame.summary}`}
         </span>
       )}
       <span className="sb-gap" />

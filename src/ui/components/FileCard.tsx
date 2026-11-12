@@ -40,6 +40,8 @@ interface Props extends SymbolHandlers {
   codeTheme: CodeTheme
   /** a fold-everything request; the nonce re-fires it when the state repeats */
   foldAll: { folded: boolean; nonce: number } | null
+  /** fold or unfold this one file; the nonce re-fires it */
+  toggleFold: { nonce: number } | null
   viewed: boolean
   /** viewed once, but the file has changed since — so the tick is gone */
   changedSinceViewed: boolean
@@ -51,7 +53,8 @@ interface Props extends SymbolHandlers {
   /** a keyboard request to comment at this cursor; the nonce re-triggers a repeat */
   commentAt: { at: Cursor; nonce: number } | null
   /** a request to open this file, sent when a jump lands in a folded one */
-  reveal: { nonce: number } | null
+  /** `whole` also shows every line, for a find match in an unchanged run */
+  reveal: { nonce: number; whole?: boolean } | null
   /** the comment the review is parked on, wherever it lives */
   currentComment: string | null
   /** ask the review to go to one comment: it unfolds, scrolls and marks it */
@@ -169,6 +172,15 @@ export const FileCard = memo(function FileCard(props: Props) {
   // "collapse all" still reaches a file the reviewer opened by hand since.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (props.foldAll) setFolded(props.foldAll.folded) }, [props.foldAll?.nonce])
+  // a card collapsed for its size opens the way a click on it does
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!props.toggleFold) return
+    if (folded || collapsed) {
+      setFolded(false)
+      if (collapsed) props.onExpand()
+    } else setFolded(true)
+  }, [props.toggleFold?.nonce])
   // The renderer reports tokens on hover but not on right-click, so remember the
   // last one: the context menu opens where the pointer already is.
   const host = useRef<HTMLDivElement>(null)
@@ -234,6 +246,7 @@ export const FileCard = memo(function FileCard(props: Props) {
     if (!props.reveal) return
     setFolded(false)
     setMenu(null)
+    if (props.reveal.whole) setWholeFile(true)
   }, [props.reveal?.nonce])
 
   // Open a comment box where the keyboard cursor is, so commenting needs no mouse.
@@ -488,6 +501,7 @@ export const FileCard = memo(function FileCard(props: Props) {
     <div
       className="file"
       id={`file-${file.name}`}
+      data-whole={wholeFile || undefined}
       onContextMenu={(e) => {
         const at = tokenAtPoint(host.current, e.clientX, e.clientY)
         if (!at) return // not over a symbol: leave the browser's own menu alone
