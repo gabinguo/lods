@@ -118,7 +118,9 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 /* ---- Status bar ---- */
 .status-bar { flex: none; height: 22px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2);
   background: var(--status-bg); color: var(--accent-fg); font-size: var(--t-xs);
-  position: relative; overflow: hidden; }
+  position: relative; overflow: hidden; white-space: nowrap; }
+/* one row, always: counts keep their width, only blame and the file name give way */
+.status-bar > * { flex-shrink: 0; }
 /* How far through the files you are, drawn as the top edge of the strip rather
    than as another widget competing for the row. 2px: present at a glance,
    invisible until you look for it. */
@@ -151,14 +153,14 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .status-bar button:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: -1px; }
 .status-bar .sb-draft { font-weight: 600; }
 .status-bar .sb-blame { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
-.status-bar .sb-current { max-width: 40ch; }
-.status-bar .sb-current .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-bar .sb-current { max-width: 40ch; min-width: 0; flex-shrink: 1; }
+.status-bar .sb-current .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-bar .sb-current.is-viewed { opacity: .75; }
 /* The one thing on the strip that is wrong rather than informational, so it
    takes the warning colour the rest of the app uses for a failed write. */
 .status-bar .sb-offline { padding: 0 var(--s2); background: var(--del); color: #fff; font-weight: 600; }
 .sidebar { width: 300px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
-.sidebar header { padding: 12px; position: relative; z-index: 2; box-shadow: var(--shadow); padding-block: 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.sidebar header { padding: 12px; position: relative; z-index: 2; box-shadow: var(--shadow); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .repo { display: flex; gap: var(--s2); align-items: center; min-width: 0; }
 /* Title and layout switch share one line: the name takes what it needs and
    ellipsises, the switch is pinned to the far edge whatever the name's length. */
@@ -236,7 +238,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .sidebar li .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .sidebar footer { padding: 8px 12px; border-top: 1px solid var(--line); }
 .type { font-weight: 700; font-size: var(--t-xs); width: 12px; }
-.type-new { color: var(--add); } .type-deleted { color: var(--del); } .type-change, .type-rename { color: var(--mod); }
+.type-new { color: var(--add); } .type-deleted { color: var(--del); } .type-change, .type-rename-pure, .type-rename-changed { color: var(--mod); }
 /* One pill, not three controls: the count reads as a badge and the chevrons
    sit inside it, so a file header with comments stays one glance wide. */
 .comment-nav { gap: 0; flex-wrap: nowrap; align-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: var(--r-full); }
@@ -469,10 +471,8 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 .empty strong { font-size: var(--t-lg); font-weight: 600; color: var(--fg); letter-spacing: -.012em; }
 .empty .hint { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); color: var(--dim); font-size: var(--t-sm); }
 
-@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
-
 /* ---- Sidebar: every comment, including ones this view cannot render ---- */
-.comment-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline;
+.comment-list li { display: grid; grid-template-columns: auto auto 1fr auto; align-items: baseline;
   gap: var(--s2); cursor: pointer; }
 .comment-list .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comment-list li.elsewhere { opacity: .68; }

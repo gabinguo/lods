@@ -32,8 +32,8 @@ interface Props {
   onFile: (path: string) => void
   /** Jump the review to one comment thread. */
   onComment: (id: string) => void
-  /** copy every unresolved comment as a prompt for a coding agent */
-  onCopyForAgent: () => void
+  /** copy comments as a prompt for a coding agent: the ones given, or every unresolved one */
+  onCopyForAgent: (picked?: Comment[]) => void
   diffStyle: DiffStyle
   onDiffStyle: (s: DiffStyle) => void
   theme: ThemeChoice
@@ -173,6 +173,10 @@ export function Sidebar(p: Props) {
   }, [active])
   // Which of them this view can actually put on a row, so the list can say so
   // rather than letting the reviewer click into a toast.
+  // comments ticked in the comments panel for a bulk copy
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  // only ticks on comments that still exist: a deleted one must not count
+  const chosen = useMemo(() => p.allComments.filter((c) => picked.has(c.id)), [p.allComments, picked])
   const here = useMemo(() => new Set(comments.map((c) => c.id)), [comments])
   const nodes = useMemo(() => group(files), [files])
   // Only files in the current view can be viewed, so the denominator is honest.
@@ -236,7 +240,7 @@ export function Sidebar(p: Props) {
             aria-current={commit === 'all' ? 'true' : undefined}
           >
             <span className="mono dim">all</span>
-            <span className="name">{meta.base ? `${meta.base} → worktree` : 'HEAD → worktree'}</span>
+            <span className="name">{meta.base ? `${meta.base} → working tree` : 'HEAD → working tree'}</span>
             <button className="mini" onClick={(e) => { e.stopPropagation(); setPickBase((v) => !v) }} title="change what you are reviewing">
               base
             </button>
@@ -251,6 +255,9 @@ export function Sidebar(p: Props) {
                 }}
               >
                 <option value="">working tree only (HEAD)</option>
+                {/* a base typed on the command line (a sha, HEAD~3, a range) is in no list of refs:
+                    without its own option the picker would show "working tree only" while reviewing something else */}
+                {meta.base && !meta.refs.includes(meta.base) && <option value={meta.base}>since {meta.base}</option>}
                 {meta.refs.map((r) => (
                   <option key={r} value={r}>since {r}</option>
                 ))}
@@ -315,8 +322,21 @@ export function Sidebar(p: Props) {
           <h3 className="files-head">
             <span>Comments <span className="dim">{p.allComments.length} in all</span></span>
             {p.allComments.length > 0 && (
-              <button onClick={p.onCopyForAgent} title="Copy every unresolved comment as a Markdown prompt for a coding agent">
-                Copy for AI
+              <input
+                type="checkbox"
+                aria-label="Select every comment"
+                title="Select every comment"
+                checked={chosen.length === p.allComments.length}
+                ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < p.allComments.length }}
+                onChange={(e) => setPicked(e.target.checked ? new Set(p.allComments.map((c) => c.id)) : new Set())}
+              />
+            )}
+            {p.allComments.length > 0 && (
+              <button
+                onClick={() => p.onCopyForAgent(chosen.length ? chosen : undefined)}
+                title={chosen.length ? 'Copy the selected comments as a Markdown prompt for a coding agent' : 'Copy every unresolved comment as a Markdown prompt for a coding agent'}
+              >
+                {chosen.length ? `Copy ${chosen.length} for AI` : 'Copy for AI'}
               </button>
             )}
           </h3>
@@ -335,6 +355,14 @@ export function Sidebar(p: Props) {
                     title={c.body}
                     className={here.has(c.id) ? '' : 'elsewhere'}
                   >
+                    <input
+                      type="checkbox"
+                      aria-label={`Select comment on ${c.filePath}${c.lineNumber ? ` line ${c.lineNumber}` : ''}`}
+                      checked={picked.has(c.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={() => setPicked((s) => { const n = new Set(s); if (!n.delete(c.id)) n.add(c.id); return n })}
+                    />
                     <span className="mono dim">
                       {c.filePath.split('/').pop()}{c.lineNumber ? `:${c.lineNumber}` : ''}
                     </span>

@@ -26,6 +26,8 @@ export class LspClient {
   private diagWaiters = new Map<string, (() => void)[]>()
   private opened = new Map<string, { version: number; text: string }>()
   private ready: Promise<void>
+  /** the process is gone: every request would fail, so the owner starts a new client */
+  dead = false
   readonly root: string
 
   constructor(readonly name: string, readonly cfg: LspServer, readonly repoRoot: string) {
@@ -37,9 +39,13 @@ export class LspClient {
     this.proc.stdout!.on('data', (d: Buffer) => this.onData(d))
     this.proc.stderr!.on('data', () => {}) // keep the pipe drained
     this.ready = this.initialize()
+    // nobody may be waiting yet; a failed start is reported by the request that needs it
+    this.ready.catch(() => {})
+    this.proc.stdin!.on('error', () => {}) // a write to a server that just died is reported by failAll
   }
 
   private failAll(e: Error) {
+    this.dead = true
     for (const p of this.pending.values()) p.reject(e)
     this.pending.clear()
   }

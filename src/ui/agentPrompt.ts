@@ -1,13 +1,12 @@
 import type { Comment } from '../types'
 
 /**
- * Every unresolved comment as one Markdown prompt a coding agent can act on:
- * where (path:line), what code was meant, what the reviewer asked, and the
- * replies since. Resolved comments are left out, they need no more work.
+ * Comments as one Markdown prompt a coding agent can act on: where
+ * (path:line), what code was meant, what the reviewer asked, and the replies
+ * since. The caller picks which comments; copying everything leaves out resolved ones.
  */
-export function agentPrompt(comments: Comment[], branch: string): string {
-  const todo = comments
-    .filter((c) => c.status !== 'resolved')
+export function agentPrompt(comments: Comment[], branch?: string): string {
+  const todo = [...comments]
     .sort((a, b) => a.filePath.localeCompare(b.filePath) || a.lineNumber - b.lineNumber)
   if (!todo.length) return ''
   const items = todo.map((c, i) => {
@@ -20,7 +19,7 @@ export function agentPrompt(comments: Comment[], branch: string): string {
     return `## ${i + 1}. ${where}${side}${code}\n\n${c.body}${replies}`
   })
   return [
-    `Review comments on branch \`${branch}\`. Address each one in the code.`,
+    `Review comments${branch ? ` on branch \`${branch}\`` : ''}. Address each one in the code.`,
     'Line numbers refer to the reviewed version of each file; if the code has moved, find it by the quoted snippet.',
     'When a comment is a question rather than a change request, answer it instead of editing.',
     ...items,

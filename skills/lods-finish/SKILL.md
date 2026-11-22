@@ -54,11 +54,3 @@ in front of them, so they can watch progress as you work.
 Report what you changed, what you answered, and anything you pushed back on.
 Then tell the user to press `m` in lods to mark a review round: their next
 pass can then show only what changed since, rather than the whole diff again.
-
-## Whole-review export
-
-For a summary of every submitted comment as markdown:
-
-```bash
-curl -s http://localhost:4747/api/export.md
-```

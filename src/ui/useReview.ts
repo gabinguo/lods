@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Comment, Meta } from '../types'
+import { api } from './api'
+
+/**
+ * What the server knows about the review being read: its metadata, the patch
+ * of the current view and the comments, kept fresh by a poll. `onError` hears
+ * about a diff the reviewer asked for and did not get; it must keep its identity.
+ */
+export function useReview(commit: string, onError: (message: string) => void) {
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [patch, setPatch] = useState('')
+  const [loadingDiff, setLoadingDiff] = useState(true)
+  const [comments, setComments] = useState<Comment[]>([])
+  const [error, setError] = useState<string | null>(null)
+  // The server is a process in someone's terminal; Ctrl-C there must not leave
+  // a tab that looks live. Polls stay silent about a blip, the strip says so.
+  const [offline, setOffline] = useState(false)
+
+  // The poll below runs whether or not anything changed, and a fresh array from
+  // the server is always a new reference: storing it re-renders every file card,
+  // which the diff renderer repaints. Keep the old value when the data is equal
+  // and React skips the render entirely.
+  const unchanged = <T,>(next: T) => (prev: T | null) => (JSON.stringify(prev) === JSON.stringify(next) ? (prev as T) : next)
+  const loadComments = useCallback(() => api.comments().then((c) => setComments(unchanged(c))).catch(() => {}), [])
+  // Only the very first load can fail into the error screen. Once a review is
+  // on screen a dropped poll — a server restart, a sleeping laptop — must not
+  // wipe it: the reviewer would lose their place and any open comment box.
+  const everLoaded = useRef(false)
+  const loadMeta = useCallback(
+    () =>
+      api
+        .meta()
+        .then((m) => {
+          everLoaded.current = true
+          setMeta(unchanged(m))
+          setError(null)
+          setOffline(false)
+        })
+        .catch((e) => {
+          if (!everLoaded.current) setError(String(e))
+          else setOffline(true)
+        }),
+    [],
+  )
+
+  useEffect(() => {
+    loadMeta()
+    loadComments()
+  }, [loadMeta, loadComments])
+
+  // `quiet` marks a poll rather than a first look: no skeleton over a review
+  // already on screen, and a dropped request is the offline strip's business
+  // rather than a toast every few seconds.
+  const loadDiff = useCallback(
+    (quiet = false) => {
+      if (!quiet) setLoadingDiff(true)
+      return api
+        .diff(commit)
+        .then((r) => setPatch(r.patch))
+        .catch((e) => {
+          if (!quiet) onError(String(e).replace(/^Error:\s*\d*\s*/, ''))
+        })
+        .finally(() => {
+          if (!quiet) setLoadingDiff(false)
+        })
+    },
+    [commit, onError],
+  )
+
+  useEffect(() => {
+    loadDiff()
+  }, [loadDiff])
+
+  // Poll comments AND metadata: rounds marked by an agent, new commits and
+  // branch changes all happen outside this tab. Every /api/meta costs several
+  // git subprocesses, so a backgrounded tab stops asking and catches up the
+  // moment it is looked at again — a review left open all afternoon should not
+  // be running git twenty times a minute behind another window.
+  useEffect(() => {
+    const refresh = () => {
+      loadComments()
+      loadMeta()
+      // The worktree moves while you read it — the author pushing a fix, or you
+      // fixing a typo yourself, is the ordinary case here rather than the
+      // exception. An unchanged patch is the same string and React drops the
+      // render; a changed one repaints the files it touched and takes the tick
+      // off the ones already read.
+      loadDiff(true)
+    }
+    // Hidden does not mean asleep: some embedders report a tab hidden for its
+    // whole life, and a review that silently stops updating is worse than the
+    // git subprocesses it saves. Behind another window it drops to every 30s.
+    let ticks = 0
+    const t = setInterval(() => {
+      if (!document.hidden || ++ticks % 10 === 0) refresh()
+    }, 3000)
+    const onShow = () => !document.hidden && refresh()
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onShow)
+    }
+  }, [loadComments, loadMeta, loadDiff])
+
+  return { meta, patch, loadingDiff, comments, setComments, error, setError, offline, loadMeta, loadComments }
+}

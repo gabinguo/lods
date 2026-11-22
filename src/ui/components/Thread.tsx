@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Comment } from '../../types'
 import { CommentBox } from './CommentBox'
+import { agentPrompt } from '../agentPrompt'
 
 interface Props {
   comment: Comment
@@ -24,6 +25,7 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
   // Delete throws away writing, with no undo, from a row of five buttons. Ask
   // once — the second click on the same button is the confirmation.
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [copied, setCopied] = useState(false)
   const resolved = c.status === 'resolved'
   const draft = c.status === 'draft'
   // A settled thread is history: it should not keep taking up the diff. Still
@@ -79,6 +81,13 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
           {draft && <button className="primary" onClick={() => onUpdate(c.id, { status: 'open' })}>submit</button>}
           <button onClick={() => setMode('reply')}>reply</button>
           <button onClick={() => setMode('edit')}>edit</button>
+          <button
+            onClick={() => navigator.clipboard.writeText(agentPrompt([c])).then(() => setCopied(true), () => {})}
+            onBlur={() => setCopied(false)}
+            title="Copy this comment as a Markdown prompt for a coding agent"
+          >
+            {copied ? 'copied' : 'copy'}
+          </button>
           <button onClick={() => onUpdate(c.id, { status: resolved ? 'open' : 'resolved' })}>{resolved ? 'reopen' : 'resolve'}</button>
           <button
             className="danger"

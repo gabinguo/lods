@@ -20,7 +20,8 @@ export class GitError extends Error {
 
 function git(args: string[]): string {
   try {
-    return execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe', maxBuffer: MAX })
+    // quotePath off: git otherwise prints a non-ASCII path as "caf\303\251.txt", which matches no file on disk
+    return execFileSync('git', ['-c', 'core.quotePath=false', ...args], { encoding: 'utf-8', stdio: 'pipe', maxBuffer: MAX })
   } catch (e) {
     const err = e as { stderr?: Buffer | string; message?: string }
     const detail = String(err.stderr ?? err.message ?? '').trim().split('\n')[0]
@@ -70,7 +71,8 @@ export function listCommits(base: string): Commit[] {
 export function commitDiff(sha: string, exclude?: string[]): string {
   const paths = excludeArgs(exclude)
   // revisions come from the request: --end-of-options keeps "--output=…" a revision, not a flag
-  return git(['show', '--format=', '-p', ...DIFF_FLAGS, '--end-of-options', sha, ...(paths.length ? ['--', ...paths] : [])])
+  // -m --first-parent: a merge otherwise prints a combined diff, which is empty when it merged cleanly
+  return git(['show', '--format=', '-p', '-m', '--first-parent', ...DIFF_FLAGS, '--end-of-options', sha, ...(paths.length ? ['--', ...paths] : [])])
 }
 
 /** The old side of the range diff: where the branch left base, or HEAD without one. */
@@ -81,11 +83,23 @@ export const rangeFrom = (base: string | null) => (base ? git(['merge-base', '--
  * branch, so upstream commits don't pollute the review). Without: HEAD -> worktree.
  * Untracked files are appended as synthetic "new file" patches.
  */
+/**
+ * Both ends of an explicit A..B base: the old side is where B left A, the same
+ * merge-base rule a single base follows, so work that landed on A since does
+ * not read as B undoing it. An empty end is HEAD, as git has it.
+ */
+export function rangeEnds(range: string): { from: string; to: string } {
+  const [a, b] = range.split(/\.{2,3}/)
+  const to = b || 'HEAD'
+  return { from: git(['merge-base', '--end-of-options', a || 'HEAD', to]).trim(), to }
+}
+
 export function rangeDiff(base: string | null, exclude?: string[]): string {
   const paths = excludeArgs(exclude)
   const sep = paths.length ? ['--', ...paths] : []
   if (base && base.includes('..')) {
-    return git(['diff', ...DIFF_FLAGS, '--end-of-options', base, ...sep])
+    const { from, to } = rangeEnds(base)
+    return git(['diff', ...DIFF_FLAGS, '--end-of-options', from, to, ...sep])
   }
   const from = rangeFrom(base)
   const patch = git(['diff', ...DIFF_FLAGS, '--end-of-options', from, ...sep])
@@ -148,21 +162,28 @@ export function listRefs(): string[] {
  */
 const blobId = (buf: Buffer) => createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex').slice(0, 12)
 
+const UNTRACKED_MAX = 1024 * 1024
+
 function untrackedDiff(exclude?: string[]): string {
   const root = repoRoot()
   const files = git(['ls-files', '--others', '--exclude-standard', ...(excludeArgs(exclude).length ? ['--', ...excludeArgs(exclude)] : [])]).trim()
   if (!files) return ''
   return files
     .split('\n')
+    // an untracked folder without its own .gitignore drags in its dependencies: thousands of files nobody reviews
+    .filter((file) => !/(^|\/)node_modules\//.test(file))
     .map((file) => {
       const abs = join(root, file)
       try {
-        if (!statSync(abs).isFile()) return ''
+        const st = statSync(abs)
+        if (!st.isFile()) return ''
+        const binary = (id: string) => [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${id}`, `Binary files /dev/null and b/${file} differ`].join('\n')
+        // a bundle or an archive this size is not read line by line, and inlining it can make the patch too big to load.
+        // Not read at all, this runs on every poll: size and mtime stand in for the content as its version.
+        if (st.size > UNTRACKED_MAX) return binary(createHash('sha1').update(`${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 12))
         const buf = readFileSync(abs)
+        if (buf.subarray(0, 8192).includes(0)) return binary(blobId(buf))
         const head = [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${blobId(buf)}`]
-        if (buf.subarray(0, 8192).includes(0)) {
-          return [...head, `Binary files /dev/null and b/${file} differ`].join('\n')
-        }
         const lines = buf.toString('utf-8').split('\n')
         if (lines.at(-1) === '') lines.pop()
         return [...head, '--- /dev/null', `+++ b/${file}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')
@@ -179,6 +200,8 @@ export function readWorktreeFile(path: string): string | null {
   const root = repoRoot()
   const abs = resolve(root, path)
   if (!abs.startsWith(root + sep) && abs !== root) return null
+  // git's own directory is not review material, and its config can hold a remote's credentials
+  if (abs.slice(root.length + 1).split(sep)[0] === '.git') return null
   try {
     // a committed symlink passes the check above and points anywhere; check where it lands
     const real = realpathSync(abs)

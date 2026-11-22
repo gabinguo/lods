@@ -86,6 +86,12 @@ if (!isGitRepo()) {
 
 const here = dirname(fileURLToPath(import.meta.url))
 
+const wantedPort = Number(values.port)
+if (!Number.isInteger(wantedPort) || wantedPort < 0 || wantedPort > 65535) {
+  console.error(`lods: not a port: ${values.port}`)
+  process.exit(1)
+}
+
 if (await portInUse(Number(values.port), values.host)) {
   console.error(`lods: port ${values.port} is already in use. Pick another with -p, or stop what is on it.`)
   process.exit(1)
@@ -104,6 +110,13 @@ try {
   console.error(`lods: ${(e as Error).message}`)
   process.exit(1)
 }
-const url = `http://${values.host === '0.0.0.0' ? '127.0.0.1' : values.host}:${port}`
+const wildcard = values.host === '0.0.0.0' || values.host === '::'
+const url = `http://${wildcard ? '127.0.0.1' : values.host.includes(':') ? `[${values.host}]` : values.host}:${port}`
 console.log(`lods running at ${url}`)
+if (wildcard) {
+  console.error(
+    `lods: listening on every network interface. Anyone who can reach this machine on port ${port}\n` +
+      `      can read the files of this repository and write review comments. There is no login.`,
+  )
+}
 if (!values['no-open']) (await import('open')).default(url)

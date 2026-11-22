@@ -2,11 +2,37 @@
  * Smallest thing that fails if the review logic breaks: run a real review
  * against a throwaway git repo. `npm test`.
  */
-import assert from 'node:assert/strict'
+import strict from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+// Every failed check is reported, not only the first: one broken section must
+// not hide what else broke. A failure that leaves later code without the value
+// it needs still stops the run, and what was collected is printed on the way out.
+const failures: string[] = []
+const assert: typeof strict = new Proxy(strict, {
+  get(target, key) {
+    const fn = Reflect.get(target, key)
+    if (typeof fn !== 'function' || key === 'AssertionError') return fn
+    return (...args: unknown[]) => {
+      try {
+        return fn(...args)
+      } catch (e) {
+        if (!(e instanceof strict.AssertionError)) throw e
+        // the first test.ts frame is this wrapper; the second is the check that failed
+        const at = [...(e.stack ?? '').matchAll(/test\.ts:(\d+)/g)][1]?.[1]
+        failures.push(`test.ts:${at ?? '?'}  ${e.message.split('\n')[0]}`)
+      }
+    }
+  },
+})
+process.on('exit', () => {
+  if (!failures.length) return
+  console.error(`${failures.length} check${failures.length > 1 ? 's' : ''} failed:\n${failures.map((f) => `  ${f}`).join('\n')}`)
+  process.exitCode = 1
+})
 
 const repo = mkdtempSync(join(tmpdir(), 'lods-test-'))
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf-8', stdio: 'pipe' })
@@ -49,6 +75,13 @@ write('new.txt', 'hello again\n')
 assert.notEqual(untrackedIndex(), firstId, 'editing an untracked file changes that id')
 write('new.txt', 'hello\n')
 assert.equal(untrackedIndex(), firstId, 'and the same content gives the same id back')
+// an untracked app without its own .gitignore must not inline its dependencies or bundles
+write('app/node_modules/dep/index.js', 'module.exports = 1\n')
+write('app/bundle.js', 'x'.repeat(2 * 1024 * 1024))
+const withApp = rangeDiff(null)
+assert.doesNotMatch(withApp, /node_modules/, 'untracked node_modules stay out of the diff')
+assert.match(withApp, /Binary files \/dev\/null and b\/app\/bundle\.js differ/, 'a huge untracked file is listed, not inlined')
+rmSync(join(repo, 'app'), { recursive: true })
 
 // --- review rounds: snapshot, then only later edits show up ---
 const before = git('status', '--short')
@@ -252,6 +285,8 @@ assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request
 
 // --- the overview ruler marks changed runs and selection matches at their real line numbers ---
 {
+  // the renderer reads the browser's user agent as it loads, and Node has no navigator before 21
+  ;(globalThis as { navigator?: unknown }).navigator ??= { userAgent: 'node' }
   const { parsePatchFiles } = await import('@pierre/diffs')
   const { changeSpans, matchSpans } = await import('./src/ui/rulerSpans.js')
   const patch = [
@@ -368,6 +403,110 @@ assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
   git('checkout', '--', 'blame.ts')
 }
 
+// --- a path with non-ASCII letters is a path, whatever core.quotePath says ---
+{
+  const { commitDiff, rangeEnds } = await import('./src/git.js')
+  git('config', 'core.quotePath', 'true')
+  write('café.txt', 'un\n')
+  git('add', 'café.txt')
+  git('commit', '-qm', 'accent')
+  write('café.txt', 'deux\n')
+  write('新文件.txt', 'new\n')
+  const p = rangeDiff(null)
+  assert.match(p, /^\+\+\+ b\/café\.txt$/m, 'a tracked non-ASCII path is printed as it is on disk')
+  assert.match(p, /^\+\+\+ b\/新文件\.txt$/m, 'and an untracked one is not dropped from the review')
+  git('checkout', '--', 'café.txt')
+  rmSync(join(repo, '新文件.txt'))
+
+  // --- an untracked file too big to read line by line is listed without being read ---
+  writeFileSync(join(repo, 'big.bin'), 'a'.repeat(1024 * 1024 + 1))
+  assert.match(rangeDiff(null), /Binary files \/dev\/null and b\/big\.bin differ/, 'an oversized untracked file is a binary entry')
+  rmSync(join(repo, 'big.bin'))
+
+  // --- an A..B base compares from where B left A, and a merge shows what it brought in ---
+  const home = git('rev-parse', '--abbrev-ref', 'HEAD').trim()
+  const fork = git('rev-parse', 'HEAD').trim()
+  git('checkout', '-qb', 'side-m')
+  write('side-only.txt', 's\n')
+  git('add', 'side-only.txt')
+  git('commit', '-qm', 'side work')
+  git('checkout', '-q', home)
+  write('main-only.txt', 'm\n')
+  git('add', 'main-only.txt')
+  git('commit', '-qm', 'main moved on')
+  const ranged = rangeDiff(`${home}..side-m`)
+  assert.match(ranged, /side-only\.txt/, 'the range shows the work on B')
+  assert.doesNotMatch(ranged, /main-only\.txt/, 'and not what landed on A since, read backwards')
+  assert.equal(rangeEnds(`${home}..side-m`).from, fork, 'the old side is the merge base')
+  git('merge', '-q', '--no-ff', '--no-edit', 'side-m')
+  assert.match(commitDiff(git('rev-parse', 'HEAD').trim()), /side-only\.txt/, 'a clean merge is not an empty diff')
+
+  // --- git's own directory is not review material ---
+  assert.equal(readWorktreeFile('.git/config'), null, '.git/config is not served')
+
+  // --- a malformed write is refused, not stored ---
+  const app = createApp({ clientDir: repo, base: null })
+  const send = (method: string, url: string, body: string) => app.request(url, { method, headers: { 'Content-Type': 'application/json' }, body })
+  assert.equal((await send('POST', '/api/comments', JSON.stringify({ filePath: 'a.ts', side: 'sideways', lineNumber: 1, body: 'x' }))).status, 400, 'an unknown side is refused')
+  assert.equal((await send('POST', '/api/comments', JSON.stringify({ filePath: 'a.ts', side: 'additions', lineNumber: '1', body: 'x' }))).status, 400, 'a line number must be a number')
+  assert.equal((await send('POST', '/api/comments', '{not json')).status, 400, 'a body that is not JSON is the caller\'s mistake')
+  const made = await (await send('POST', '/api/comments', JSON.stringify({ filePath: 'a.ts', side: 'additions', lineNumber: 1, body: 'x' }))).json()
+  assert.equal((await send('PATCH', `/api/comments/${made.id}`, JSON.stringify({ status: 'done' }))).status, 400, 'an unknown status is refused')
+  assert.equal((await send('PATCH', `/api/comments/${made.id}`, JSON.stringify({ status: 'resolved' }))).status, 200, 'a known one is taken')
+
+  // --- two servers on one repository do not overwrite each other's comments ---
+  const shared = join(repo, 'shared-comments.json')
+  const one = new CommentStore(shared, 'b')
+  const two = new CommentStore(shared, 'b')
+  one.add({ ...draft, id: 's1' })
+  two.add({ ...draft, id: 's2' })
+  assert.deepEqual(one.all().map((c) => c.id), ['s1', 's2'], 'a comment written by the other process is kept')
+  rmSync(shared)
+
+  // --- both versions of a file are checked against the diff the page was served ---
+  write('a.ts', `export const one = ${Date.now()}\n`)
+  const served = (await (await app.request('/api/diff')).json()).patch as string
+  const ids = /diff --git a\/a\.ts b\/a\.ts\nindex ([0-9a-f]+)\.\.([0-9a-f]+)/.exec(served)!
+  assert.equal((await app.request(`/api/file-versions?path=a.ts&oldOid=${ids[1]}&newOid=${ids[2]}`)).status, 200, 'a file of the served diff has its versions')
+  assert.equal((await app.request(`/api/file-versions?path=a.ts&oldOid=${ids[1]}&newOid=${ids[1]}`)).status, 404, 'ids that are not in it do not')
+
+  // --- a language server that died is started again by the next request ---
+  const fake = join(stateHome, 'fake-lsp.cjs')
+  writeFileSync(fake, `
+    let buf = Buffer.alloc(0)
+    const send = (m) => { const b = JSON.stringify({ jsonrpc: '2.0', ...m }); process.stdout.write('Content-Length: ' + Buffer.byteLength(b) + '\\r\\n\\r\\n' + b) }
+    process.stdin.on('data', (d) => {
+      buf = Buffer.concat([buf, d])
+      for (;;) {
+        const i = buf.indexOf('\\r\\n\\r\\n')
+        if (i < 0) return
+        const n = Number(/Content-Length: (\\d+)/.exec(buf.subarray(0, i).toString())[1])
+        if (buf.length < i + 4 + n) return
+        const m = JSON.parse(buf.subarray(i + 4, i + 4 + n).toString())
+        buf = buf.subarray(i + 4 + n)
+        if (m.method === 'initialize') send({ id: m.id, result: { capabilities: {} } })
+        // one answer, then crash
+        if (m.method === 'textDocument/hover') { send({ id: m.id, result: { contents: 'pid ' + process.pid } }); setTimeout(() => process.exit(1), 20) }
+      }
+    })
+  `)
+  const lspConfig = join(stateHome, 'lods-lsp.json')
+  writeFileSync(lspConfig, JSON.stringify({ languages: { fake: { command: [process.execPath, fake], extensions: ['.fake'] } } }))
+  write('x.fake', 'hello\n')
+  const withLsp = createApp({ clientDir: repo, base: null, config: lspConfig })
+  const hover = async () => {
+    const r = await withLsp.request('/api/lang/hover?path=x.fake&line=1&col=0')
+    return { status: r.status, text: ((await r.json()) as { text?: string }).text }
+  }
+  const before = await hover()
+  assert.equal(before.status, 200, 'the server answers while it is alive')
+  await new Promise((r) => setTimeout(r, 300))
+  const after = await hover()
+  assert.equal(after.status, 200, 'and a request after it crashed gets a new one')
+  assert.notEqual(after.text, before.text, 'which is a different process')
+  rmSync(join(repo, 'x.fake'))
+}
+
 process.chdir(tmpdir())
 // --- review scope: folders in or out, deeper choices win, patterns hide on top ---
 const { toggle, ruled, scoper, globRe, TEST_GLOBS } = await import('./src/ui/scope.js')
@@ -392,13 +531,12 @@ const base = { review: 'b', commit: 'all', side: 'additions' as const, createdAt
 const prompt = agentPrompt([
   { ...base, id: '1', filePath: 'b.ts', lineNumber: 9, startLine: 7, lineContent: 'x()', body: 'rename x', status: 'open' },
   { ...base, id: '2', filePath: 'a.ts', lineNumber: 0, lineContent: '', body: 'split this file', status: 'draft', replies: [{ id: 'r', author: 'bob', body: 'ok', createdAt: 0 }] },
-  { ...base, id: '3', filePath: 'a.ts', lineNumber: 3, lineContent: 'y', body: 'done already', status: 'resolved' },
 ], 'feat')
 assert.ok(prompt.indexOf('## 1. a.ts\n') < prompt.indexOf('## 2. b.ts:7-9'), 'sorted by file, range and whole-file locations')
 assert.ok(prompt.includes('```\nx()\n```') && prompt.includes('> reply from bob: ok'), 'quotes the code and the replies')
-assert.ok(!prompt.includes('done already'), 'resolved comments are left out')
+assert.ok(prompt.startsWith('Review comments on branch `feat`') && agentPrompt([{ ...base, id: '3', filePath: 'a.ts', lineNumber: 3, lineContent: 'y', body: 'one', status: 'resolved' }]).startsWith('Review comments. '), 'branch named only when known')
 assert.equal(agentPrompt([], 'feat'), '', 'nothing to copy is empty')
 
 rmSync(repo, { recursive: true, force: true })
 rmSync(stateHome, { recursive: true, force: true })
-console.log('all checks passed')
+if (!failures.length) console.log('all checks passed')

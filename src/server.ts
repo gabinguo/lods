@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { compress } from 'hono/compress'
-import { GitError, blameLine, blobContent, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
+import { GitError, blameLine, blobContent, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore } from './store.js'
 import { Workspace } from './lang.js'
 import { LspClient } from './lsp.js'
@@ -116,32 +116,37 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json({ base })
   })
 
-  function currentPatch(commit?: string): string {
+  // `since:N` = what changed after review round N. `since:N..M` compares two rounds.
+  function computePatch(commit?: string): { patch: string } | { error: string } {
     const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
     if (since) {
       const from = since[1] ? patchsets.get(review(), Number(since[1])) : patchsets.latest(review())
-      if (!from) return ''
+      if (!from) return { error: since[1] ? `no review round ${since[1]}` : 'no review rounds yet — press m to mark one' }
       const to = since[2] ? patchsets.get(review(), Number(since[2])) : null
-      return treeDiff(from.tree, to?.tree, config.exclude)
+      if (since[2] && !to) return { error: `no review round ${since[2]}` }
+      return { patch: treeDiff(from.tree, to?.tree, config.exclude) }
     }
-    return commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)
+    return { patch: commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude) }
+  }
+
+  // The page asks for both versions of every file right after it reads the
+  // diff, and each ask has to prove the file is in that diff. Checking against
+  // the patch last served, rather than running the whole diff again per file,
+  // is also the right answer: those are the object ids the page is holding.
+  let served: { key: string; at: number; patch: string } | null = null
+  const patchKey = (commit?: string) => `${base}\0${commit || 'all'}`
+  function currentPatch(commit?: string): string {
+    if (served && served.key === patchKey(commit) && Date.now() - served.at < 10_000) return served.patch
+    const r = computePatch(commit)
+    return 'patch' in r ? r.patch : ''
   }
 
   app.get('/api/diff', (c) => {
     const commit = c.req.query('commit')
-    let patch: string
-    // `since:N` = what changed after review round N. `since:N..M` compares two rounds.
-    const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
-    if (since) {
-      const from = since[1] ? patchsets.get(review(), Number(since[1])) : patchsets.latest(review())
-      if (!from) return c.json({ error: since[1] ? `no review round ${since[1]}` : 'no review rounds yet — press m to mark one' }, 404)
-      const to = since[2] ? patchsets.get(review(), Number(since[2])) : null
-      if (since[2] && !to) return c.json({ error: `no review round ${since[2]}` }, 404)
-      patch = treeDiff(from.tree, to?.tree, config.exclude)
-    } else {
-      patch = commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)
-    }
-    return c.json({ patch })
+    const r = computePatch(commit)
+    if ('error' in r) return c.json(r, 404)
+    served = { key: patchKey(commit), at: Date.now(), patch: r.patch }
+    return c.json(r)
   })
 
   app.get('/api/patchsets', (c) => c.json(patchsets.forReview(review())))
@@ -167,7 +172,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
 
   app.put('/api/viewed', async (c) => {
     const { view, files } = await c.req.json<{ view: string; files: string[] }>()
-    if (typeof view !== 'string' || !Array.isArray(files)) return c.json({ error: 'view and files required' }, 400)
+    if (typeof view !== 'string' || !Array.isArray(files) || !files.every((f) => typeof f === 'string')) return c.json({ error: 'view and files required' }, 400)
     const all = viewed.read()
     if (files.length) all[view] = files
     else delete all[view]
@@ -205,16 +210,18 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   app.post('/api/comments', async (c) => {
     const b = await c.req.json<Partial<Comment>>()
     // lineNumber 0 is a comment on the whole file
-    if (!b.filePath || !b.side || b.lineNumber == null || b.lineNumber < 0 || !b.body) return c.json({ error: 'filePath, side, lineNumber, body required' }, 400)
+    const text = (v: unknown): v is string => typeof v === 'string'
+    if (!text(b.filePath) || !b.filePath || !text(b.body) || !b.body || !Number.isInteger(b.lineNumber) || b.lineNumber! < 0) return c.json({ error: 'filePath, side, lineNumber, body required' }, 400)
+    if (b.side !== 'additions' && b.side !== 'deletions') return c.json({ error: "side must be 'additions' or 'deletions'" }, 400)
     const comment: Comment = {
       id: crypto.randomUUID(),
       review: review(),
-      commit: b.commit ?? 'all',
+      commit: text(b.commit) && b.commit ? b.commit : 'all',
       filePath: b.filePath,
       side: b.side,
-      lineNumber: b.lineNumber,
-      ...(b.startLine && b.startLine < b.lineNumber ? { startLine: b.startLine } : {}),
-      lineContent: b.lineContent ?? '',
+      lineNumber: b.lineNumber!,
+      ...(Number.isInteger(b.startLine) && b.startLine! > 0 && b.startLine! < b.lineNumber! ? { startLine: b.startLine } : {}),
+      lineContent: text(b.lineContent) ? b.lineContent : '',
       body: b.body,
       status: b.status === 'open' ? 'open' : 'draft',
       createdAt: Date.now(),
@@ -225,13 +232,15 @@ export function createApp(opts: { clientDir: string; base: string | null; config
 
   app.patch('/api/comments/:id', async (c) => {
     const { body, status } = await c.req.json<{ body?: string; status?: Comment['status'] }>()
+    if (body !== undefined && (typeof body !== 'string' || !body)) return c.json({ error: 'body must be a non-empty string' }, 400)
+    if (status !== undefined && !['draft', 'open', 'resolved'].includes(status)) return c.json({ error: "status must be 'draft', 'open' or 'resolved'" }, 400)
     const updated = store.update(c.req.param('id'), { body, status })
     return updated ? c.json(updated) : c.json({ error: 'not found' }, 404)
   })
 
   app.post('/api/comments/:id/replies', async (c) => {
     const { body, author = 'agent' } = await c.req.json<{ body: string; author?: string }>()
-    if (!body) return c.json({ error: 'body required' }, 400)
+    if (typeof body !== 'string' || typeof author !== 'string' || !body) return c.json({ error: 'body required' }, 400)
     const updated = store.reply(c.req.param('id'), { id: crypto.randomUUID(), author, body, createdAt: Date.now() })
     return updated ? c.json(updated) : c.json({ error: 'not found' }, 404)
   })
@@ -266,12 +275,16 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     for (const [name, cfg] of Object.entries(config.languages ?? {})) {
       if (!cfg.extensions.includes(ext)) continue
       let client = lsps.get(name)
-      if (!client) lsps.set(name, (client = new LspClient(name, cfg, root)))
+      // a server that crashed is started again by the next request, not left dead until lods restarts
+      if (!client || client.dead) {
+        // hooked with the first server, so an app that never starts one leaves the process alone
+        if (!lsps.size) process.on('exit', () => lsps.forEach((c) => c.dispose()))
+        lsps.set(name, (client = new LspClient(name, cfg, root)))
+      }
       return client
     }
     return explainMissing(ext || path)
   }
-  process.on('exit', () => lsps.forEach((c) => c.dispose()))
 
   const at = (c: { req: { query: (k: string) => string | undefined } }) => ({
     path: c.req.query('path') ?? '',
@@ -319,8 +332,12 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       if (!/^[0-9a-f]{4,64}$/.test(commit)) return c.json({ error: 'bad commit' }, 400)
       rev = old ? `${commit}^` : commit
     } else if (base?.includes('..')) {
-      const [from, to] = base.split('..')
-      rev = old ? from || 'HEAD' : to || null
+      try {
+        const { from, to } = rangeEnds(base)
+        rev = old ? from : to
+      } catch {
+        return c.json(null)
+      }
     } else {
       if (!old) rev = null
       else {
@@ -361,6 +378,8 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   // often). Answer with git's own words instead of a bare 500.
   app.onError((err, c) => {
     if (err instanceof GitError) return c.json({ error: err.message }, 400)
+    // a body that is not JSON is the caller's mistake too
+    if (err instanceof SyntaxError) return c.json({ error: `bad JSON: ${err.message}` }, 400)
     console.error(err)
     return c.json({ error: scrub(err.message) }, 500)
   })

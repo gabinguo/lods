@@ -49,7 +49,7 @@ export function StatusBar(p: Props) {
         </svg>
         {p.meta.branch}
       </button>
-      {p.meta.base && <span className="mono dim">{p.meta.base} → worktree</span>}
+      {p.meta.base && <span className="mono dim">{p.meta.base} → working tree</span>}
       {p.offline && (
         <span className="sb-offline" role="status" title="The lods server is not answering. Nothing you write can be saved until it is back.">
           server not answering

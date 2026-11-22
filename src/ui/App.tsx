@@ -1,7 +1,7 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { parsePatchFiles, type FileDiffMetadata } from '@pierre/diffs'
 import { Virtualizer } from '@pierre/diffs/react'
-import type { Blame, Comment, Meta } from '../types'
+import type { Comment } from '../types'
 import { api } from './api'
 import { Sidebar, type View } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -15,88 +15,26 @@ import { useKeys } from './useKeys'
 import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, revealComment, type Cursor } from './hunkNav'
 import { useFullDiffs } from './useFullDiffs'
-import { fileKey, nextViewed, splitViewed, upgradeViewed } from './viewed'
+import { fileKey } from './viewed'
+import { useReview } from './useReview'
+import { useBlame } from './useBlame'
+import { useFollowScroll } from './useFollowScroll'
+import { useViewedProgress } from './useViewedProgress'
 import { useStored } from './useStored'
 import { currentMatch, installSelectionMatches } from './selectionMatches'
 import { ago } from './ago'
 import { Settings } from './components/Settings'
 import { ScopePanel } from './components/ScopePanel'
 import { EMPTY_SCOPE, isNarrowed, scoper, type Scope } from './scope'
-import { Thread } from './components/Thread'
-import { Overlay } from './components/Overlay'
-import { Logo } from './components/Logo'
+import { DiffSkeleton, Empty, FileBoundary, Toast } from './components/Chrome'
+import { Help } from './components/Help'
+import { Orphan } from './components/Orphan'
 import { agentPrompt } from './agentPrompt'
 import { DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } from './components/theme'
 
 export type DiffStyle = 'split' | 'unified'
 
 const NO_COMMENTS: Comment[] = []
-
-function Toast({ text, onDone }: { text: string; onDone: () => void }) {
-  // The timer keys on the text alone. Including onDone restarted it on every
-  // render — a toast stayed up for as long as the reviewer kept working.
-  const done = useRef(onDone)
-  done.current = onDone
-  useEffect(() => {
-    const t = setTimeout(() => done.current(), 2500)
-    return () => clearTimeout(t)
-  }, [text])
-  // Announced, not just shown: submitting a review is the most consequential
-  // action here and it must not be a pill that only sighted users catch.
-  return <div className="notice" role="status" aria-live="polite">{text}</div>
-}
-
-/** The shape of what is loading, not a spinner: the cards land where the bars were. */
-function DiffSkeleton() {
-  return (
-    <div className="skeleton" aria-busy="true" aria-label="Loading diff">
-      {[42, 28, 36].map((rows, i) => (
-        <div className="skel-file" key={i}>
-          <div className="skel-head">
-            <div className="skel-bar" style={{ width: `${rows}%` }} />
-            <div className="skel-bar" style={{ width: 48, marginLeft: 'auto' }} />
-          </div>
-          <div className="skel-body">
-            {[86, 64, 92, 48, 74].map((w, j) => (
-              <div className="skel-bar" style={{ width: `${w}%` }} key={j} />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-/** The diff renderer throws on diffs it cannot pair up. Without this, one such
- *  file takes the whole review down; with it, you lose that card and nothing else. */
-class FileBoundary extends Component<{ name: string; children: ReactNode }, { err: Error | null }> {
-  state = { err: null as Error | null }
-  static getDerivedStateFromError = (err: Error) => ({ err })
-  render() {
-    if (!this.state.err) return this.props.children
-    return (
-      <div className="file" id={`file-${this.props.name}`}>
-        <div className="file-collapsed">
-          <span className="mono">{this.props.name}</span>
-          <span className="dim">could not be rendered: {this.state.err.message}</span>
-        </div>
-      </div>
-    )
-  }
-}
-
-/** Nothing to review is a normal outcome, not a failure. Say what happened and what moves next. */
-function Empty({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-inner">
-        <Logo size={34} />
-        <strong>{title}</strong>
-        {hint && <p>{hint}</p>}
-      </div>
-    </div>
-  )
-}
 
 /**
  * Is this comment's line inside a hunk this file prints? A hunk header covers
@@ -117,15 +55,10 @@ const inHunk = (f: FileDiffMetadata, c: Comment) =>
 const changedLines = (f: FileDiffMetadata) => f.hunks.reduce((n, h) => n + h.additionCount + h.deletionCount, 0)
 
 export function App() {
-  const [meta, setMeta] = useState<Meta | null>(null)
   const [commit, setCommit] = useState('all')
-  const [patch, setPatch] = useState('')
-  const [loadingDiff, setLoadingDiff] = useState(true)
-  const [comments, setComments] = useState<Comment[]>([])
   useEffect(installSelectionMatches, [])
   const [active, setActive] = useState<string | null>(null)
   const [foldOne, setFoldOne] = useState<{ path: string; nonce: number } | null>(null)
-  const [viewedAll, setViewedAll] = useState<Record<string, string[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   // A fold-everything broadcast. Nonce-keyed so repeating the same request
   // still reaches files reopened by hand since the last one.
@@ -148,10 +81,6 @@ export function App() {
   const [scopeOpen, setScopeOpen] = useState(false)
   const [help, setHelp] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  // The server is a process in someone's terminal; Ctrl-C there must not leave
-  // a tab that looks live. Polls stay silent about a blip, the strip says so.
-  const [offline, setOffline] = useState(false)
   const cursor = useRef<Cursor | null>(null)
   // the same cursor as state, for what shows it: the status bar's blame
   const [focus, setFocus] = useState<Cursor | null>(null)
@@ -159,77 +88,14 @@ export function App() {
     cursor.current = c
     setFocus(c)
   }, [])
-  // blame of the focused line; a beat of delay so walking with n/p does not fire a git run per stop
-  const [blame, setBlame] = useState<Blame | null>(null)
-  useEffect(() => {
-    setBlame(null)
-    if (!focus) return
-    let live = true
-    const t = setTimeout(() => api.blame(focus.path, focus.line, focus.side, commit).then((b) => live && setBlame(b)).catch(() => {}), 120)
-    return () => {
-      live = false
-      clearTimeout(t)
-    }
-  }, [focus, commit])
+  const blame = useBlame(focus, commit)
   const [commentAt, setCommentAt] = useState<{ at: Cursor; nonce: number } | null>(null)
   const sym = useSymbols()
 
-  // The poll below runs whether or not anything changed, and a fresh array from
-  // the server is always a new reference: storing it re-renders every file card,
-  // which the diff renderer repaints. Keep the old value when the data is equal
-  // and React skips the render entirely.
-  const unchanged = <T,>(next: T) => (prev: T | null) => (JSON.stringify(prev) === JSON.stringify(next) ? (prev as T) : next)
-  const loadComments = useCallback(() => api.comments().then((c) => setComments(unchanged(c))).catch(() => {}), [])
-  // Only the very first load can fail into the error screen. Once a review is
-  // on screen a dropped poll — a server restart, a sleeping laptop — must not
-  // wipe it: the reviewer would lose their place and any open comment box.
-  const everLoaded = useRef(false)
-  const loadMeta = useCallback(
-    () =>
-      api
-        .meta()
-        .then((m) => {
-          everLoaded.current = true
-          setMeta(unchanged(m))
-          setError(null)
-          setOffline(false)
-        })
-        .catch((e) => {
-          if (!everLoaded.current) setError(String(e))
-          else setOffline(true)
-        }),
-    [],
-  )
-
+  const { meta, patch, loadingDiff, comments, setComments, error, setError, offline, loadMeta, loadComments } = useReview(commit, setToast)
   useEffect(() => {
-    loadMeta()
-    loadComments()
-    api.viewed().then(setViewedAll).catch(() => {})
     api.scope().then(setScopeState).catch(() => {})
-  }, [loadMeta, loadComments])
-
-  // `quiet` marks a poll rather than a first look: no skeleton over a review
-  // already on screen, and a dropped request is the offline strip's business
-  // rather than a toast every few seconds.
-  const loadDiff = useCallback(
-    (quiet = false) => {
-      if (!quiet) setLoadingDiff(true)
-      return api
-        .diff(commit)
-        .then((r) => setPatch(r.patch))
-        .catch((e) => {
-          if (!quiet) setToast(String(e).replace(/^Error:\s*\d*\s*/, ''))
-        })
-        .finally(() => {
-          if (!quiet) setLoadingDiff(false)
-        })
-    },
-    [commit],
-  )
-
-  useEffect(() => {
-    loadDiff()
-  }, [loadDiff])
+  }, [])
 
   // 'system' removes the attribute rather than setting it, so the stylesheet's
   // prefers-color-scheme query is what answers, and it keeps answering as the
@@ -239,37 +105,6 @@ export function App() {
     else document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
   useEffect(() => resetHunkCursor(document.querySelector<HTMLElement>('.main .scroll')), [filter, patch])
-
-  // Poll comments AND metadata: rounds marked by an agent, new commits and
-  // branch changes all happen outside this tab. Every /api/meta costs several
-  // git subprocesses, so a backgrounded tab stops asking and catches up the
-  // moment it is looked at again — a review left open all afternoon should not
-  // be running git twenty times a minute behind another window.
-  useEffect(() => {
-    const refresh = () => {
-      loadComments()
-      loadMeta()
-      // The worktree moves while you read it — the author pushing a fix, or you
-      // fixing a typo yourself, is the ordinary case here rather than the
-      // exception. An unchanged patch is the same string and React drops the
-      // render; a changed one repaints the files it touched and takes the tick
-      // off the ones already read.
-      loadDiff(true)
-    }
-    // Hidden does not mean asleep: some embedders report a tab hidden for its
-    // whole life, and a review that silently stops updating is worse than the
-    // git subprocesses it saves. Behind another window it drops to every 30s.
-    let ticks = 0
-    const t = setInterval(() => {
-      if (!document.hidden || ++ticks % 10 === 0) refresh()
-    }, 3000)
-    const onShow = () => !document.hidden && refresh()
-    document.addEventListener('visibilitychange', onShow)
-    return () => {
-      clearInterval(t)
-      document.removeEventListener('visibilitychange', onShow)
-    }
-  }, [loadComments, loadMeta, loadDiff])
 
   const allFiles = useMemo<FileDiffMetadata[]>(() => {
     if (!patch.trim()) return []
@@ -332,35 +167,7 @@ export function App() {
     document.getElementById(`file-${path}`)?.scrollIntoView({ block: 'start' })
   }, [])
 
-  // follow the reading position: the current file is the one under the top edge,
-  // but a file just jumped to stays current while it fills the top half, so a
-  // hunk or comment centred near a file's start does not hand `v` the file above
-  const activeRef = useRef(active)
-  activeRef.current = active
-  useEffect(() => {
-    const scroller = document.querySelector<HTMLElement>('.main .scroll')
-    if (!scroller) return
-    let frame = 0
-    const track = () => {
-      frame = 0
-      const box = scroller.getBoundingClientRect()
-      const cards = scroller.querySelectorAll<HTMLElement>('.file[id^="file-"]')
-      let top: string | null = null
-      for (const card of cards) {
-        const r = card.getBoundingClientRect()
-        const path = card.id.slice(5)
-        if (path === activeRef.current && r.bottom > box.top && r.top < box.top + box.height / 2) return
-        if (top === null && r.top <= box.top + 1 && r.bottom > box.top) top = path
-      }
-      if (top !== null && top !== activeRef.current) setActive(top)
-    }
-    const onScroll = () => { if (!frame) frame = requestAnimationFrame(track) }
-    scroller.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      scroller.removeEventListener('scroll', onScroll)
-      cancelAnimationFrame(frame)
-    }
-  }, [loadingDiff, files.length])
+  useFollowScroll(active, setActive, loadingDiff, files.length)
 
   const step = useCallback(
     (d: 1 | -1) => {
@@ -507,61 +314,7 @@ export function App() {
     [comments, commit, jumpComment, moveCursor],
   )
 
-  // Progress is remembered per view and kept on the server, so closing the
-  // browser or the server does not lose a long review. The key carries the
-  // branch and base too: the same file in another branch's review is a
-  // different file, and must not show up as already viewed.
-  const viewKey = `${meta?.branch ?? ''}@${meta?.base ?? 'HEAD'}/${commit}`
-
-  // Viewed progress records the file *version* that was read, so a file edited
-  // after you ticked it off comes back unticked — and says so. See viewed.ts.
-  const { viewed, changed: changedSinceViewed } = useMemo(
-    () => splitViewed(viewedAll[viewKey] ?? [], allFiles),
-    [viewedAll, viewKey, allFiles],
-  )
-
-  const writeViewed = useCallback(
-    (entries: string[]) => {
-      setViewedAll((prev) => ({ ...prev, [viewKey]: entries }))
-      api.setViewed(viewKey, entries).catch(() => {})
-    },
-    [viewKey],
-  )
-
-  const toggleViewed = useCallback(
-    (path: string) => writeViewed(nextViewed(viewedAll[viewKey] ?? [], allFiles, path, !viewed.has(path))),
-    [viewKey, viewedAll, allFiles, viewed, writeViewed],
-  )
-
-  // Progress written before versions were recorded, pinned once to the files
-  // now on screen, so a review already in progress starts noticing edits
-  // instead of staying ticked for good.
-  useEffect(() => {
-    const stored = viewedAll[viewKey]
-    if (!stored?.length || !allFiles.length) return
-    const upgraded = upgradeViewed(stored, allFiles)
-    if (upgraded.every((e, i) => e === stored[i])) return
-    writeViewed(upgraded)
-  }, [viewedAll, viewKey, allFiles, writeViewed])
-
-  // Finishing a review is the one moment worth saying out loud. The ref carries
-  // the view it was last true for, so switching into a review that is already
-  // finished — or reloading one — stays silent; only the file you just marked
-  // that emptied the list gets the word.
-  const finished = useRef('')
-  useEffect(() => {
-    const done = files.length > 0 && files.every((f) => viewed.has(f.name))
-    if (done && finished.current === `${viewKey}:false`) setToast(`all ${files.length} files viewed`)
-    finished.current = `${viewKey}:${done}`
-  }, [files, viewed, viewKey])
-
-  // Everything on screen at once, for the part of a review you trust on sight
-  // (generated clients, renamed fixtures) once the scope has narrowed to it.
-  const markShownViewed = useCallback(() => {
-    let entries = viewedAll[viewKey] ?? []
-    for (const f of files) if (!viewed.has(f.name)) entries = nextViewed(entries, allFiles, f.name, true)
-    writeViewed(entries)
-  }, [viewedAll, viewKey, files, viewed, allFiles, writeViewed])
+  const { viewed, changedSinceViewed, toggleViewed, markShownViewed } = useViewedProgress(meta, commit, allFiles, files, setToast)
 
   const toggleFoldAll = useCallback(() => setFoldAll((p) => ({ folded: !p?.folded, nonce: Date.now() })), [])
 
@@ -614,10 +367,12 @@ export function App() {
     setCommentAt({ at, nonce: Date.now() })
   }, [scrollTo])
 
-  const copyForAgent = useCallback(() => {
-    const text = agentPrompt(comments, meta?.branch ?? '')
+  // no pick copies every unresolved comment; a pick from the comments panel copies exactly that
+  const copyForAgent = useCallback((picked?: Comment[]) => {
+    const list = picked ?? comments.filter((c) => c.status !== 'resolved')
+    const text = agentPrompt(list, meta?.branch)
     if (!text) return setToast('no unresolved comments to copy')
-    const n = comments.filter((c) => c.status !== 'resolved').length
+    const n = list.length
     navigator.clipboard.writeText(text).then(
       () => setToast(`copied ${n} comment${n > 1 ? 's' : ''} for an AI agent`),
       () => setToast('could not write to the clipboard'),
@@ -640,7 +395,7 @@ export function App() {
       { id: 'explorer', label: 'Show the Explorer', run: () => (setSideView('files'), setSideOpen(true)) },
       { id: 'rounds', label: 'Show rounds and commits', run: () => (setSideView('review'), setSideOpen(true)) },
       { id: 'allcomments', label: 'Show every comment', run: () => (setSideView('comments'), setSideOpen(true)) },
-      { id: 'copy-agent', label: 'Copy unresolved comments as an AI agent prompt', run: copyForAgent },
+      { id: 'copy-agent', label: 'Copy unresolved comments as an AI agent prompt', run: () => copyForAgent() },
       { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
       { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
     ],
@@ -869,40 +624,21 @@ export function App() {
       )}
       {sym.notice && <div className="notice" role="status" aria-live="polite">{sym.notice}</div>}
       {toast && <Toast text={toast} onDone={() => setToast(null)} />}
-      <Overlay open={!!orphan} onClose={() => setOrphan(null)} label="Comment outside this diff" className="orphan">
-        {orphan && (
-          <div className="orphan-panel">
-            <div className="orphan-head">
-              <span className="mono">{orphan.filePath}</span>
-              <span className="dim">
-                {orphan.lineNumber === 0 ? 'whole file' : `line ${orphan.startLine ? `${orphan.startLine}–${orphan.lineNumber}` : orphan.lineNumber}`}
-              </span>
-              <button className="mini" onClick={() => setOrphan(null)} aria-label="Close">
-                Done
-              </button>
-            </div>
-            <p className="set-note">
-              This line is not in the diff you are looking at — rewritten since, or outside the current base. The thread
-              is kept, with the code it was written against.
-            </p>
-            {orphan.lineContent && <pre className="orphan-code mono">{orphan.lineContent}</pre>}
-            <Thread
-              comment={orphan}
-              onUpdate={(id, fields) => api.updateComment(id, fields).then(upsert).catch(failed('update that comment'))}
-              onReply={(id, body) => api.reply(id, body).then(upsert).catch(failed('post that reply'))}
-              onDelete={(id) =>
-                api
-                  .deleteComment(id)
-                  .then(() => {
-                    setComments((prev) => prev.filter((c) => c.id !== id))
-                    setOrphan(null)
-                  })
-                  .catch(failed('delete that comment'))
-              }
-            />
-          </div>
-        )}
-      </Overlay>
+      <Orphan
+        comment={orphan}
+        onClose={() => setOrphan(null)}
+        onUpdate={(id, fields) => api.updateComment(id, fields).then(upsert).catch(failed('update that comment'))}
+        onReply={(id, body) => api.reply(id, body).then(upsert).catch(failed('post that reply'))}
+        onDelete={(id) =>
+          api
+            .deleteComment(id)
+            .then(() => {
+              setComments((prev) => prev.filter((c) => c.id !== id))
+              setOrphan(null)
+            })
+            .catch(failed('delete that comment'))
+        }
+      />
       <Settings
         open={settings}
         onClose={() => setSettings(false)}
@@ -924,36 +660,7 @@ export function App() {
         }}
       />
       <ScopePanel open={scopeOpen} onClose={() => setScopeOpen(false)} paths={allFiles.map((f) => f.name)} scope={scope} onScope={setScope} />
-      <Overlay open={help} onClose={() => setHelp(false)} label="Keyboard shortcuts" className="help">
-        <table>
-          <tbody>
-            <tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>next / previous file</td></tr>
-            <tr><td><kbd>n</kbd> / <kbd>p</kbd></td><td>next / previous change block</td></tr>
-            <tr><td><kbd>]</kbd> / <kbd>[</kbd></td><td>next / previous comment</td></tr>
-            <tr><td><kbd>c</kbd></td><td>comment on the current change</td></tr>
-            <tr><td><kbd>v</kbd></td><td>toggle viewed on current file</td></tr>
-            <tr><td><kbd>x</kbd></td><td>collapse / expand current file</td></tr>
-            <tr><td><kbd>/</kbd></td><td>filter files</td></tr>
-            <tr><td><kbd>o</kbd></td><td>review scope: which folders are in the review</td></tr>
-            <tr><td><kbd>m</kbd></td><td>mark a review round (enables “since round N”)</td></tr>
-            <tr><td><kbd>S</kbd></td><td>submit review (publish all drafts)</td></tr>
-            <tr><td><kbd>s</kbd></td><td>split / unified</td></tr>
-            <tr><td><kbd>t</kbd></td><td>light / dark / follow the system</td></tr>
-            <tr><td><kbd>a</kbd></td><td>collapse / expand every file</td></tr>
-            <tr><td><kbd>,</kbd></td><td>settings</td></tr>
-            <tr><td><kbd>⇧↵</kbd> / <kbd>⌘↵</kbd></td><td>post comment</td></tr>
-            <tr><td><kbd>⌘</kbd>+click</td><td>go to definition, or references when already on it</td></tr>
-            <tr><td><kbd>⌥</kbd>+click</td><td>find references</td></tr>
-            <tr><td>right-click</td><td>definition, references, copy location</td></tr>
-            <tr><td>hover</td><td>type info</td></tr>
-            <tr><td><kbd>⌫</kbd> / <kbd>Esc</kbd></td><td>back / close Reference panel</td></tr>
-            <tr><td><kbd>⌘B</kbd></td><td>show / hide the side bar</td></tr>
-            <tr><td><kbd>⌘P</kbd></td><td>go to file</td></tr>
-            <tr><td><kbd>⌘⇧P</kbd> / <kbd>F1</kbd></td><td>command palette</td></tr>
-            <tr><td><kbd>?</kbd></td><td>this help</td></tr>
-          </tbody>
-        </table>
-      </Overlay>
+      <Help open={help} onClose={() => setHelp(false)} />
     </div>
     <Palette files={scopedFiles.map((f) => f.name)} commands={commands} onFile={openFile} />
     <StatusBar

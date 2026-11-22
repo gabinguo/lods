@@ -212,6 +212,8 @@ export function Settings(p: Props) {
                   >
                     <select value={meta.base ?? ''} aria-label="Review base" onChange={(e) => p.onBase(e.target.value || null)}>
                       <option value="">working tree only (HEAD)</option>
+                      {/* a base from the command line that is not a listed ref still has to show as the choice */}
+                      {meta.base && !meta.refs.includes(meta.base) && <option value={meta.base}>since {meta.base}</option>}
                       {meta.refs.map((r) => (
                         <option key={r} value={r}>
                           since {r}
