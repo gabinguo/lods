@@ -79,7 +79,11 @@ button { font: inherit; padding: 2px var(--s2); border: 1px solid var(--line); b
   transition: background .12s ease, border-color .12s ease, box-shadow .12s ease, transform .06s ease; }
 button:hover:not(:disabled) { border-color: var(--line-strong); background: color-mix(in srgb, var(--fg) 5%, var(--bg2)); }
 button:active:not(:disabled) { transform: translateY(1px); }
-:where(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:where(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A field takes the editor's own focus: one accent line on its border, inside
+   its box, instead of a thick ring that doubles the border it already has. */
+:where(input:not([type=checkbox]), select, textarea):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+:where(input[type=checkbox]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { background: var(--accent); border-color: transparent; color: var(--accent-fg); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, #fff 10%, var(--accent)); border-color: transparent; }
 button.danger { color: var(--del); }
@@ -170,7 +174,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .repo .segmented { flex: none; margin-left: auto; }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--bg); }
 .segmented button { border: 0; border-radius: 0; background: none; color: var(--dim); padding: 2px 10px; }
-.repo .segmented button { font-size: var(--t-sm); padding: 1px var(--s2); }
+.repo .segmented button { font-size: var(--t-sm); padding: 1px var(--s2); text-transform: capitalize; }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button:hover:not(.on) { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
 .segmented button.on { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); color: var(--fg); font-weight: 550; box-shadow: var(--shadow); }
@@ -193,7 +197,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
   transition: background .12s ease, color .12s ease; }
 .sidebar li.warn { color: var(--del); white-space: normal; cursor: default; }
 .sidebar li.picker { padding: var(--s1) var(--s2); }
-.sidebar li.picker select { width: 100%; font: inherit; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
+.sidebar li.picker select { width: 100%; }
 .dirgroup { margin-bottom: 4px; }
 /* Folder rows are the explorer's own: a twisty, the path, and how many files
    are under it, on one clickable line. */
@@ -205,7 +209,8 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .dirname .dim { margin-left: auto; }
 .chev { flex: none; transform: rotate(90deg); transition: transform .12s ease; }
 .chev.shut { transform: none; }
-.dirgroup li { padding-left: var(--s5); }
+/* only under a folder row: files at the repository root have no folder to hang from */
+.dirname + ul > li { padding-left: var(--s5); }
 /* Seti's glyph slot: hard left of the name, one fixed box wide so the names of
    a folder's files still line up whether the monogram is "C" or "TS". */
 .ficon { flex: none; align-self: center; width: 15px; text-align: center;
@@ -216,7 +221,12 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .file-title { display: inline-flex; align-items: center; gap: var(--s1); }
 /* The git status letter sits where VS Code puts its decorations: hard right,
    after the name, coloured by what happened to the file. */
-.sidebar li .type { margin-left: auto; }
+.sidebar li .type { margin-left: auto; order: 2; text-align: center; }
+/* The counts are a fixed, right-aligned column and the comment badge sits
+   before the status letter, so the letters form one straight line down the
+   list instead of stepping in and out with the width of each row's numbers. */
+.sidebar li.file-row .badge { order: 1; }
+.sidebar li.file-row .delta { order: 3; min-width: 8ch; justify-content: flex-end; }
 .delta { font-size: var(--t-xs); display: flex; gap: 4px; }
 .delta .add { color: var(--add); }
 .delta .del { color: var(--del); }
@@ -236,7 +246,8 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: va
 .sidebar li.changed-since .restale { color: var(--mod); font-size: 8px; line-height: 1; flex: none; }
 .files-head .changed-note { color: var(--mod); }
 .sidebar li .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.sidebar footer { padding: 8px 12px; border-top: 1px solid var(--line); }
+/* pinned to the foot of the panel, also when the panel above it is short */
+.sidebar footer { margin-top: auto; padding: 8px 12px; border-top: 1px solid var(--line); }
 .type { font-weight: 700; font-size: var(--t-xs); width: 12px; }
 .type-new { color: var(--add); } .type-deleted { color: var(--del); } .type-change, .type-rename-pure, .type-rename-changed { color: var(--mod); }
 /* One pill, not three controls: the count reads as a badge and the chevrons
@@ -273,7 +284,11 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 /* Instant, not faded: the same still-cursor-moving-content problem as .file above. */
 .file-collapsed { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bg2); flex-wrap: wrap; }
 .file-collapsed:hover { background: color-mix(in srgb, var(--fg) 5%, var(--bg2)); }
-.viewed { display: flex; gap: 4px; align-items: center; cursor: pointer; user-select: none; }
+.viewed { display: flex; gap: 5px; align-items: center; cursor: pointer; user-select: none;
+  padding: 1px 7px 1px 5px; border-radius: var(--r); font-size: var(--t-xs); color: var(--dim); transition: background .12s ease, color .12s ease; }
+.viewed:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+.viewed:has(input:checked) { color: var(--fg); }
+.viewed input { margin: 0; }
 /* The renderer sizes and places this button, but its default position still
    sits on top of the last digit of the line number. Nudge it clear of the
    numbers and into the margin before the code. */
@@ -296,16 +311,26 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 .thread .meta { margin-bottom: 2px; }
 .thread .body { white-space: pre-wrap; }
 .thread .tag { margin-left: 6px; color: var(--add); font-size: var(--t-xs); }
-.thread .actions { margin-top: 6px; }
-.thread .actions button { padding: 0 6px; font-size: var(--t-sm); }
+/* Five bordered buttons under every comment outweighed the comment. They are
+   quiet text until pointed at, and the destructive one stands apart at the far end. */
+.thread .actions { margin-top: 6px; gap: 2px; flex-wrap: nowrap; }
+.thread .actions button { padding: 1px 6px; font-size: var(--t-sm); border-color: transparent; background: none; color: var(--dim); white-space: nowrap; }
+.thread .actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 7%, transparent); border-color: transparent; color: var(--fg); }
+.thread .actions button.primary { background: var(--accent); color: var(--accent-fg); }
+.thread .actions button.primary:hover:not(:disabled) { background: color-mix(in srgb, #fff 10%, var(--accent)); color: var(--accent-fg); }
+.thread .actions button.danger { margin-left: auto; }
+.thread .actions button.danger:hover:not(:disabled) { color: var(--del); background: color-mix(in srgb, var(--del) 12%, transparent); }
 
 /* ---- Modal overlays: one <dialog> shell, two panels ---- */
-.overlay { border: 0; padding: 0; background: none; color: var(--fg); max-width: none; max-height: none; }
+/* no ring on the dialog itself: with nothing focusable inside, the browser focuses the
+   dialog and draws its own ring around the whole panel */
+.overlay { border: 0; padding: 0; background: none; color: var(--fg); max-width: none; max-height: none; outline: none; }
 .overlay::backdrop { background: rgba(0,0,0,.45); backdrop-filter: blur(3px); }
 .overlay:not([open]) { display: none; }
 
 .help { position: fixed; inset: 0; display: grid; place-items: center; }
-.help table { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 16px; border-collapse: collapse; box-shadow: var(--shadow-lg); }
+/* separate, not collapse: a collapsed table ignores its own padding and the rows ran into the border */
+.help table { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s3) var(--s4); border-collapse: separate; border-spacing: 0; box-shadow: var(--shadow-lg); }
 .help td { padding: 3px 10px; }
 .help td:first-child { text-align: right; white-space: nowrap; color: var(--dim); }
 
@@ -318,18 +343,20 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 
 .set-nav { display: flex; flex-direction: column; gap: 2px; padding: var(--s3);
   background: var(--bg2); border-right: 1px solid var(--line); overflow: auto; }
-.set-nav button { text-align: left; padding: var(--s2) var(--s3); border-radius: var(--r);
+/* Rows of a list, not a stack of boxed buttons: the border is spent on the one that is selected. */
+.set-nav button { text-align: left; padding: var(--s2) var(--s3); border-radius: var(--r); border-color: transparent; background: none;
   font-size: var(--t-md); font-weight: 500; color: var(--dim); }
-.set-nav button:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
-.set-nav button.on { background: var(--hl); color: var(--fg); font-weight: 600; }
+.set-nav button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, transparent); border-color: transparent; color: var(--fg); }
+.set-nav button:active:not(:disabled) { transform: none; }
+.set-nav button.on, .set-nav button.on:hover:not(:disabled) { background: var(--list-active); color: var(--fg); font-weight: 600; }
 .set-nav-foot { margin-top: auto; padding-top: var(--s3); border-top: 1px solid var(--line); }
 .set-nav-foot button { width: 100%; font-size: var(--t-sm); }
 
 .set-pane { position: relative; min-width: 0; }
 .set-scroll { height: 100%; overflow: auto; padding: var(--s5) var(--s5) var(--s5); }
-.set-close { position: absolute; top: var(--s3); right: var(--s3); z-index: 1;
-  width: 26px; height: 26px; border-radius: var(--r); color: var(--dim); }
-.set-close:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.set-close { position: absolute; top: var(--s3); right: var(--s3); z-index: 1; display: grid; place-items: center;
+  width: 26px; height: 26px; padding: 0; border-color: transparent; background: none; border-radius: var(--r); color: var(--dim); }
+.set-close:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); border-color: transparent; color: var(--fg); }
 
 .settings section + section { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .settings section h3 { margin: 0 0 var(--s3); font-size: var(--t-xs); font-weight: 600;
@@ -344,7 +371,7 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 .set-label > span:first-child { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-md); font-weight: 550; }
 .set-hint { color: var(--dim); font-size: var(--t-sm); line-height: 1.45; max-width: 46ch; }
 .set-control { justify-self: end; display: flex; align-items: center; gap: var(--s2); }
-.set-control select { max-width: 220px; }
+.set-control select { max-width: 220px; min-width: 150px; }
 
 .linkish { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline;
   text-underline-offset: 2px; font: inherit; cursor: pointer; }
@@ -406,7 +433,10 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 .file-filter { display: block; flex: 1; min-width: 0; padding: 3px 6px; font: inherit; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
 .sidebar li.disabled { color: var(--dim); cursor: default; }
 .sidebar li.since { justify-content: space-between; }
-button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
+/* Secondary actions sitting on a surface that already has an edge: an outline
+   without a fill, so a row of them does not read as a row of raised keys. */
+button.mini { padding: 1px 7px; font-size: var(--t-xs); margin-left: auto; background: none; color: var(--dim); }
+button.mini:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
 
 /* Draft comments: visible only to the reviewer until the review is submitted */
 .thread.draft { border-style: dashed; border-color: var(--mod); }
@@ -443,7 +473,10 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 }
 .range-comment:hover { filter: brightness(1.1); }
 
-.expand-file { padding: 0 6px; font-size: var(--t-xs); }
+/* The file header is a toolbar: its actions are text until pointed at, so the
+   path and the counts stay the loudest things on the line. */
+.expand-file { padding: 1px 7px; font-size: var(--t-xs); border-color: transparent; background: none; color: var(--dim); }
+.expand-file:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 7%, transparent); border-color: transparent; color: var(--fg); }
 
 /* A comment folded down to one line: enough to know it is there, small enough
    to read past. */
@@ -498,6 +531,9 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 .find input:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .find-opt { font: inherit; font-size: var(--t-sm); padding: 0 var(--s1); border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--dim); cursor: pointer; }
 .find-opt.on { color: var(--fg); border-color: var(--accent); background: var(--hl); }
+/* the step and close controls are glyphs on the widget's own surface, not boxes inside a box */
+.find .mini { margin-left: 0; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border-color: transparent; background: none; color: var(--dim); }
+.find .mini:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); border-color: transparent; color: var(--fg); }
 .find-count { min-width: 6.5em; font-size: var(--t-sm); color: var(--dim); white-space: nowrap; }
 .find-file { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: var(--dim); }
 
@@ -549,3 +585,34 @@ button.mini { padding: 0 5px; font-size: var(--t-xs); margin-left: auto; }
 
 /* comments on the whole file sit above its diff, on the card's own background */
 .file-notes { padding: 2px 0; background: var(--bg2); border-bottom: 1px solid var(--line); }
+
+/* ---- Form controls: one look for every select and number field ---- */
+/* The platform's own select is a different widget on every OS and ignores the
+   theme's surface; drawn here it matches the inputs beside it in both modes.
+   The chevron is a mid grey that reads on either background. */
+select { appearance: none; font: inherit; color: var(--fg); padding: 3px 26px 3px var(--s2);
+  border: 1px solid var(--line); border-radius: var(--r); cursor: pointer;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center;
+  transition: border-color .12s ease; }
+select:hover { border-color: var(--line-strong); }
+input[type=number] { font: inherit; color: var(--fg); padding: 3px var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
+  transition: border-color .12s ease; }
+input[type=number]:hover, .file-filter:hover, .comment-box textarea:hover { border-color: var(--line-strong); }
+.file-filter, .comment-box textarea { transition: border-color .12s ease; }
+
+/* A row that acts as a button takes the same ring as a real one, drawn inside
+   so the list's clipping does not cut it. */
+:where([role=button], [tabindex='0']):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---- Overlays arrive, they do not blink into place ---- */
+/* 140ms, transform and opacity only: long enough to read as one surface coming
+   forward, short enough never to be waited for. The reduced-motion rule at the
+   top of the sheet takes all of it away. */
+.overlay[open] > * { animation: overlay-in .14s cubic-bezier(.2,.8,.2,1) both; }
+.overlay[open]::backdrop { animation: backdrop-in .14s ease-out both; }
+@keyframes overlay-in { from { opacity: 0; transform: translateY(6px) scale(.985) } }
+@keyframes backdrop-in { from { opacity: 0 } }
+.find { animation: find-in .12s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes find-in { from { opacity: 0; transform: translateY(-6px) } }
+.symbol-menu, .hover-card { animation: menu-in .1s ease-out both; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-2px) } }

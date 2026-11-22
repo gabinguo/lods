@@ -456,7 +456,7 @@ export const FileCard = memo(function FileCard(props: Props) {
           checked={viewed}
           onChange={props.onToggleViewed}
           aria-label={`Mark ${file.name} viewed  (v)`}
-        /> viewed
+        /> Viewed
       </label>
     </span>
   )

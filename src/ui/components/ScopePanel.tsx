@@ -127,7 +127,7 @@ function Body({ paths, scope, onScope, onClose }: { paths: string[]; scope: Scop
         <span className="dim">
           {count} of {paths.length} files in the review
         </span>
-        <button className="mini" onClick={onClose}>done</button>
+        <button className="mini" onClick={onClose}>Done</button>
       </div>
       <p className="set-note">Check the folders you are reviewing now. The rest leave the diff, the explorer and the viewed count until you check them back.</p>
       <div className="scope-tree">

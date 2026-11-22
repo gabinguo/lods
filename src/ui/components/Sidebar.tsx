@@ -241,8 +241,8 @@ export function Sidebar(p: Props) {
           >
             <span className="mono dim">all</span>
             <span className="name">{meta.base ? `${meta.base} → working tree` : 'HEAD → working tree'}</span>
-            <button className="mini" onClick={(e) => { e.stopPropagation(); setPickBase((v) => !v) }} title="change what you are reviewing">
-              base
+            <button className="mini" onClick={(e) => { e.stopPropagation(); setPickBase((v) => !v) }} title="Change what you are reviewing">
+              Base
             </button>
           </li>
           {pickBase && (
@@ -269,7 +269,7 @@ export function Sidebar(p: Props) {
             <li className="disabled" title="press m to mark the current state as reviewed">
               <span className="mono dim">since</span>
               <span className="name">no review rounds yet</span>
-              <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="Mark the current state as a review round  (m)">mark round</button>
+              <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="Mark the current state as a review round  (m)">Mark round</button>
             </li>
           )}
           {rounds.map((r, i) => (
@@ -286,7 +286,7 @@ export function Sidebar(p: Props) {
               <span className="mono dim">since {r.n}</span>
               <span className="name">{i === rounds.length - 1 ? 'latest round' : `round ${r.n}`} · {ago(r.at)}</span>
               {i === rounds.length - 1 && (
-                <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="Mark the current state as a review round  (m)">mark round</button>
+                <button className="mini" onClick={(e) => { e.stopPropagation(); p.onMarkReviewed() }} title="Mark the current state as a review round  (m)">Mark round</button>
               )}
             </li>
           ))}
@@ -388,13 +388,13 @@ export function Sidebar(p: Props) {
               </span>
             )}
           </span>
-          <button className="mini" onClick={p.onFoldAll} title={`${p.allFolded ? 'Expand' : 'Collapse'} every file  (a)`}>{p.allFolded ? 'expand all' : 'collapse all'}</button>
+          <button className="mini" onClick={p.onFoldAll} title={`${p.allFolded ? 'Expand' : 'Collapse'} every file  (a)`}>{p.allFolded ? 'Expand all' : 'Collapse all'}</button>
         </h3>
         <div className="filter-row">
           <input
             className="file-filter"
             aria-label="Filter files by path"
-            placeholder="filter files  ( / )"
+            placeholder="Filter files  ( / )"
             value={p.filter}
             onChange={(e) => p.onFilter(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.blur(), p.onFilter(''))}
@@ -404,10 +404,10 @@ export function Sidebar(p: Props) {
             onClick={p.onScope}
             title="Choose which folders are in the review  ( o )"
           >
-            {p.scope ? `scope ${p.scope.shown}/${p.scope.of}` : 'scope'}
+            {p.scope ? `Scope ${p.scope.shown}/${p.scope.of}` : 'Scope'}
           </button>
           {p.filter && (
-            <button className="mini" onClick={() => p.onFilter('')} title="clear filter">
+            <button className="mini" onClick={() => p.onFilter('')} title="Clear the filter">
               {files.length}/{p.totalFiles} ✕
             </button>
           )}

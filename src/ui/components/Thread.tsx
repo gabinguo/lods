@@ -78,24 +78,24 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
         <CommentBox placeholder="Reply…" submitLabel="Reply" onSubmit={(body) => { onReply(c.id, body); setMode('view') }} onCancel={() => setMode('view')} />
       ) : (
         <div className="row actions">
-          {draft && <button className="primary" onClick={() => onUpdate(c.id, { status: 'open' })}>submit</button>}
-          <button onClick={() => setMode('reply')}>reply</button>
-          <button onClick={() => setMode('edit')}>edit</button>
+          {draft && <button className="primary" onClick={() => onUpdate(c.id, { status: 'open' })}>Submit</button>}
+          <button onClick={() => setMode('reply')}>Reply</button>
+          <button onClick={() => setMode('edit')}>Edit</button>
           <button
             onClick={() => navigator.clipboard.writeText(agentPrompt([c])).then(() => setCopied(true), () => {})}
             onBlur={() => setCopied(false)}
             title="Copy this comment as a Markdown prompt for a coding agent"
           >
-            {copied ? 'copied' : 'copy'}
+            {copied ? 'Copied' : 'Copy'}
           </button>
-          <button onClick={() => onUpdate(c.id, { status: resolved ? 'open' : 'resolved' })}>{resolved ? 'reopen' : 'resolve'}</button>
+          <button onClick={() => onUpdate(c.id, { status: resolved ? 'open' : 'resolved' })}>{resolved ? 'Reopen' : 'Resolve'}</button>
           <button
             className="danger"
             onClick={() => (confirmDelete ? onDelete(c.id) : setConfirmDelete(true))}
             onBlur={() => setConfirmDelete(false)}
             title={confirmDelete ? 'Click again to delete this comment for good' : 'Delete this comment'}
           >
-            {confirmDelete ? 'delete for good?' : 'delete'}
+            {confirmDelete ? 'Delete for good?' : 'Delete'}
           </button>
         </div>
       )}

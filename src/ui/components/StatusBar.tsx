@@ -71,7 +71,11 @@ export function StatusBar(p: Props) {
           title={`${p.active}: ${p.viewed.has(p.active) ? 'viewed' : 'not viewed'}. Toggle viewed  (v)`}
           aria-pressed={p.viewed.has(p.active)}
         >
-          <span aria-hidden="true">{p.viewed.has(p.active) ? '☑' : '☐'}</span>
+          {/* drawn, not a ballot-box character: those come from whatever font has them and sit off the baseline */}
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+            {p.viewed.has(p.active) && <path d="M5.2 8.3l2 2 3.8-4.4" />}
+          </svg>
           <span className="mono">{p.active.split('/').pop()}</span>
         </button>
       )}
