@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Comment } from '../../types'
 import { CommentBox } from './CommentBox'
+import { Markdown } from './Markdown'
 import { agentPrompt } from '../agentPrompt'
 
 interface Props {
@@ -100,13 +101,13 @@ export function Thread({ comment: c, onUpdate, onReply, onDelete }: Props) {
         {mode === 'edit' ? (
           <CommentBox initial={c.body} submitLabel="Save" onSubmit={(body) => { onUpdate(c.id, { body }); setMode('view') }} onCancel={() => setMode('view')} />
         ) : (
-          <div className="body">{c.body}</div>
+          <Markdown className="body" text={c.body} />
         )}
       </div>
       {c.replies.map((r) => (
         <div className="msg reply" key={r.id}>
           <div className="meta"><b>{r.author}</b> <span className="dim">{ago(r.createdAt)}</span></div>
-          <div className="body">{r.body}</div>
+          <Markdown className="body" text={r.body} />
         </div>
       ))}
       {mode === 'reply' ? (

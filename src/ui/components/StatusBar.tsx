@@ -8,6 +8,8 @@ interface Props {
   meta: Meta
   files: FileDiffMetadata[]
   viewed: Set<string>
+  /** files read part of the way: how many of their hunks are ticked */
+  hunkProgress: Map<string, { done: number; total: number }>
   comments: Comment[]
   draftsTotal: number
   /** the server stopped answering — the review on screen is a snapshot */
@@ -29,6 +31,10 @@ interface Props {
 export function StatusBar(p: Props) {
   const { add, del } = totalStat(p.files)
   const viewed = p.files.filter((f) => p.viewed.has(f.name)).length
+  // a file half read moves the line half a file: progress that only jumps at the
+  // last hunk of a long file reads as no progress at all
+  const partly = p.files.reduce((sum, f) => { const h = p.hunkProgress.get(f.name); return h ? sum + h.done / h.total : sum }, 0)
+  const started = p.files.filter((f) => p.hunkProgress.has(f.name)).length
   const open = p.comments.filter((c) => c.status === 'open').length
   // Nothing to be done means nothing is done: an empty view must not read as a
   // finished review.
@@ -40,7 +46,7 @@ export function StatusBar(p: Props) {
           its own long-running work. It is the same two numbers the button
           beside it already spells out, so it carries no label of its own. */}
       <div className="sb-progress" aria-hidden="true">
-        <i style={{ transform: `scaleX(${p.files.length ? viewed / p.files.length : 0})` }} />
+        <i style={{ transform: `scaleX(${p.files.length ? (viewed + partly) / p.files.length : 0})` }} />
       </div>
       <button onClick={() => p.onView('review')} title="Review rounds and commits">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
@@ -53,6 +59,11 @@ export function StatusBar(p: Props) {
       {p.offline && (
         <span className="sb-offline" role="status" title="The lods server is not answering. Nothing you write can be saved until it is back.">
           server not answering
+        </span>
+      )}
+      {!p.offline && p.meta.stale !== false && (
+        <span className="sb-offline" role="status" title="lods was rebuilt after this server started, so the page is newer than the server. Stop lods and start it again, or what the new page saves is lost.">
+          restart lods: server is out of date
         </span>
       )}
       {p.blame && (
@@ -88,7 +99,7 @@ export function StatusBar(p: Props) {
             <path d="M3.2 8.4l3.2 3.2 6.4-7" />
           </svg>
         )}
-        {done ? `all ${p.files.length} viewed` : `${viewed}/${p.files.length} viewed`}
+        {done ? `all ${p.files.length} viewed` : `${viewed}/${p.files.length} viewed${started ? ` · ${started} partly` : ''}`}
       </button>
       <button onClick={() => p.onView('comments')} title="Comments awaiting a reply in this view">
         {open} open

@@ -413,8 +413,14 @@ export const FileCard = memo(function FileCard(props: Props) {
     ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
     // the tick closes its hunk, under the last row; whether it is ticked is read
     // when it is drawn, so ticking one does not rebuild the rows
-    ...spans.map((s, i) => ({ side: s.anchor.side, lineNumber: s.anchor.line, metadata: { hunk: s.key, nth: i + 1 } as Anno })),
-  ] as DiffLineAnnotation<Anno>[], [comments, inDiff, pending, spans])
+    // split view reads left to right, so there the tick goes under the old side
+    // when the hunk has one: under the new side it sat alone in the right column
+    ...spans.map((s, i) => {
+      const left = diffStyle === 'split' && s.deletions.to >= s.deletions.from
+      const at = left ? { side: 'deletions' as const, line: s.deletions.to } : s.anchor
+      return { side: at.side, lineNumber: at.line, metadata: { hunk: s.key, nth: i + 1 } as Anno }
+    }),
+  ] as DiffLineAnnotation<Anno>[], [comments, inDiff, pending, spans, diffStyle])
 
   // Only offered once the whole-file diff has loaded; a hunk-only diff has no
   // unchanged lines to show.
@@ -595,7 +601,7 @@ export const FileCard = memo(function FileCard(props: Props) {
           renderGutterUtility={(getHoveredLine) => (
             <button
               className="gutter-add"
-              title="Comment on this line · drag down to cover several · Esc cancels · or press c"
+              title="Comment on this line · drag down or shift-click another + to cover several · Esc cancels · or press c"
               aria-label="Comment on this line"
               onPointerDown={(e) => {
                 const l = getHoveredLine()
@@ -634,7 +640,7 @@ export const FileCard = memo(function FileCard(props: Props) {
               const span = pen.startLine ? `lines ${pen.startLine}–${pen.lineNumber}` : `line ${pen.lineNumber}`
               return (
                 <CommentBox
-                  heading={pen.startLine ? `Commenting on ${span}` : `Commenting on ${span} · shift-click another + to extend`}
+                  heading={`Commenting on ${span}`}
                   placeholder="What should change here?"
                   submitLabel="Comment"
                   onSubmit={(body) => {

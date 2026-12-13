@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Meta } from '../types'
 import { api } from './api'
+import { saveFailed } from './saveFailed'
 import { hunkSpans, nextViewed, splitViewed, upgradeViewed, viewedHunks } from './viewed'
 
 const NO_FILES: Record<string, string[]> = {}
@@ -37,7 +38,7 @@ export function useViewedProgress(meta: Meta | null, commit: string, allFiles: F
   const writeViewed = useCallback(
     (entries: string[]) => {
       setViewedAll((prev) => ({ ...prev, [viewKey]: entries }))
-      api.setViewed(viewKey, entries).catch(() => {})
+      api.setViewed(viewKey, entries).catch(saveFailed('which files you viewed'))
     },
     [viewKey],
   )
@@ -50,7 +51,7 @@ export function useViewedProgress(meta: Meta | null, commit: string, allFiles: F
         for (const path of Object.keys(files)) if (!files[path].length) delete view[path]
         return { ...prev, [viewKey]: view }
       })
-      api.setViewedHunks(viewKey, files).catch(() => {})
+      api.setViewedHunks(viewKey, files).catch(saveFailed('which hunks you viewed'))
     },
     [viewKey],
   )

@@ -1,5 +1,7 @@
 import { extname, isAbsolute, join, normalize } from 'node:path'
 import { createServer } from 'node:net'
+import { statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
@@ -12,6 +14,21 @@ import { loadConfig } from './config.js'
 import { JsonFile, migrateFromGitDir, stateDir, stateRoot } from './state.js'
 import { repoRoot } from './git.js'
 import type { Comment } from './types.js'
+
+/** When a file was last written, or 0 when it cannot be read. */
+const writtenAt = (file: string) => {
+  try {
+    return statSync(file).mtimeMs
+  } catch {
+    return 0
+  }
+}
+// The code this process runs, as it stood on disk when the process loaded it.
+// The page is read from disk on every load and the server is not, so after a
+// rebuild an open terminal goes on serving a new page from old code: endpoints
+// the page calls are missing and what it saves is dropped.
+const SELF = fileURLToPath(import.meta.url)
+const LOADED_AT = writtenAt(SELF)
 
 export function createApp(opts: { clientDir: string; base: string | null; config?: string; host?: string }) {
   const app = new Hono()
@@ -91,6 +108,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     }
     return c.json({
       repoName: repoName(),
+      stale: writtenAt(SELF) !== LOADED_AT,
       branch: branch(),
       base,
       baseError,

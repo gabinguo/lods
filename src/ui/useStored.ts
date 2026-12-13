@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { saveFailed } from './saveFailed'
 
 /**
  * Preferences as the server has them, read once before the first render. The
@@ -48,7 +49,7 @@ export function useStored<T>(key: string, fallback: T) {
     // only a change is sent, so opening the page does not rewrite every preference
     if (JSON.stringify(saved[key]) === JSON.stringify(value)) return
     saved[key] = value
-    api.setPrefs({ [key]: value }).catch(() => {})
+    api.setPrefs({ [key]: value }).catch(saveFailed('your preferences'))
   }, [key, value])
   return [value, setValue] as const
 }

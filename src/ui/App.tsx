@@ -15,11 +15,13 @@ import { useKeys } from './useKeys'
 import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, revealComment, type Cursor } from './hunkNav'
 import { useFullDiffs } from './useFullDiffs'
-import { fileKey, hunkAt, hunkSpans, viewedHunks } from './viewed'
+import { fileKey, hunkAt, hunkSpans, viewedHunks, type HunkSpan } from './viewed'
+import { lineOf } from './diffDom'
 import { useReview } from './useReview'
 import { useBlame } from './useBlame'
 import { useFollowScroll } from './useFollowScroll'
 import { useViewedProgress } from './useViewedProgress'
+import { onSaveFailed } from './saveFailed'
 import { useStored } from './useStored'
 import { currentMatch, installSelectionMatches } from './selectionMatches'
 import { ago } from './ago'
@@ -82,6 +84,8 @@ export function App() {
   const [scopeOpen, setScopeOpen] = useState(false)
   const [help, setHelp] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  // progress and preferences save themselves; when one does not, the screen must not go on looking saved
+  useEffect(() => onSaveFailed((what) => setToast(`Could not save ${what}. Is lods still running, and up to date?`)), [])
   const cursor = useRef<Cursor | null>(null)
   // the same cursor as state, for what shows it: the status bar's blame
   const [focus, setFocus] = useState<Cursor | null>(null)
@@ -317,28 +321,71 @@ export function App() {
 
   const { viewed, changedSinceViewed, toggleViewed, markShownViewed, hunks: hunksViewed, toggleHunk } = useViewedProgress(meta, commit, allFiles, files, setToast)
 
+  // Files read part of the way, for the places that count progress by the file:
+  // a long file three hunks in is not the same as one not opened.
+  const hunkProgress = useMemo(() => {
+    const m = new Map<string, { done: number; total: number }>()
+    for (const f of files) {
+      const stored = hunksViewed[f.name]
+      if (!stored?.length || viewed.has(f.name) || f.hunks.length < 2) continue
+      const spans = hunkSpans(f)
+      const done = viewedHunks(stored, spans, false).size
+      if (done) m.set(f.name, { done, total: spans.length })
+    }
+    return m
+  }, [files, hunksViewed, viewed])
+
   // Tick the hunk the cursor is in and move on to the next change, so a long
-  // file is read as: n to land, h when done with it, and so on down.
+  // file is read as: n to land, h when done with it, and so on down. With no
+  // cursor in a hunk it takes the first unread one on screen: having read down
+  // to it with the wheel is as good a way of getting there as n.
   const tickHunk = useCallback(() => {
+    const scroller = document.querySelector<HTMLElement>('.main .scroll')
+    const spansOf = (path: string) => {
+      const file = allFiles.find((f) => f.name === path)
+      return file && file.hunks.length > 1 ? hunkSpans(file) : []
+    }
+    const tickedIn = (path: string, spans: HunkSpan[]) => viewedHunks(hunksViewed[path] ?? NO_HUNKS, spans, viewed.has(path))
     const at = cursor.current
-    const file = at && allFiles.find((f) => f.name === at.path)
-    const spans = file && file.hunks.length > 1 ? hunkSpans(file) : []
-    const span = at && hunkAt(spans, at.side, at.line)
-    if (file && file.hunks.length === 1) return setToast('this file is one hunk: press v to mark it viewed')
-    if (!at || !span) return setToast('press n to move to a change first')
-    const was = viewedHunks(hunksViewed[at.path] ?? NO_HUNKS, spans, viewed.has(at.path)).has(span.key)
-    const fileDone = toggleHunk(at.path, span.key)
+    let target = at ? { path: at.path, span: hunkAt(spansOf(at.path), at.side, at.line) } : null
+    if (!target?.span && scroller) {
+      const box = scroller.getBoundingClientRect()
+      for (const card of document.querySelectorAll<HTMLElement>('.file:not(.is-collapsed):not(.is-folded)')) {
+        const r = card.getBoundingClientRect()
+        if (r.bottom < box.top || r.top > box.bottom) continue
+        const path = card.id.replace(/^file-/, '')
+        const spans = spansOf(path)
+        const ticked = tickedIn(path, spans)
+        for (const row of card.querySelector('diffs-container')?.shadowRoot?.querySelectorAll<HTMLElement>('[data-line-type^="change"]') ?? []) {
+          const rr = row.getBoundingClientRect()
+          if (rr.bottom < box.top || rr.top > box.bottom) continue
+          const side = row.dataset.lineType?.includes('deletion') ? 'deletions' as const : 'additions' as const
+          const span = hunkAt(spans, side, lineOf(row))
+          if (!span || ticked.has(span.key)) continue
+          target = { path, span }
+          moveCursor({ path, side, line: lineOf(row) })
+          break
+        }
+        if (target?.span) break
+      }
+    }
+    if (!target?.span) {
+      const one = at && allFiles.find((f) => f.name === at.path)?.hunks.length === 1
+      return setToast(one ? 'this file is one hunk: press v to mark it viewed' : 'no unread hunk on screen: press n to move to a change')
+    }
+    const { path, span } = target
+    const was = tickedIn(path, spansOf(path)).has(span.key)
+    const fileDone = toggleHunk(path, span.key)
     if (was) return
     // carry on from the end of this hunk; a file just finished folds, so from its top
-    const scroller = document.querySelector<HTMLElement>('.main .scroll')
-    const card = document.getElementById(`file-${at.path}`)
+    const card = document.getElementById(`file-${path}`)
     if (!scroller || !card) return
     const top = card.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
     const end = fileDone ? undefined : lineOffset(card, span.lastChange.line, span.lastChange.side)
     scroller.dataset.hunkAt = String(top + (end ?? 0))
     // after the fold has been laid out, or the jump would measure the open card
     requestAnimationFrame(() => requestAnimationFrame(() => hunk(1)))
-  }, [allFiles, hunksViewed, viewed, toggleHunk, hunk])
+  }, [allFiles, hunksViewed, viewed, toggleHunk, hunk, moveCursor])
 
   const toggleFoldAll = useCallback(() => setFoldAll((p) => ({ folded: !p?.folded, nonce: Date.now() })), [])
 
@@ -525,6 +572,7 @@ export function App() {
         onScope={() => setScopeOpen(true)}
         active={active}
         viewed={viewed}
+        hunkProgress={hunkProgress}
         changedSinceViewed={changedSinceViewed}
         comments={visible}
         allComments={comments}
@@ -694,6 +742,7 @@ export function App() {
       meta={meta}
       files={files}
       viewed={viewed}
+      hunkProgress={hunkProgress}
       comments={visible}
       draftsTotal={draftsTotal}
       offline={offline}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useStored } from '../useStored'
 import { File } from '@pierre/diffs/react'
 import { lang } from '../api'
 import { rowSelector } from '../diffDom'
@@ -35,10 +36,9 @@ export function RefPanel({ target, depth, themeType, codeTheme, onBack, onClose,
   const [text, setText] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   // The panel used to take a fixed 45%, squeezing the diff to a few characters.
-  const [width, setWidth] = useState(() => {
-    const saved = Number(localStorage.getItem('refWidth'))
-    return saved >= MIN_WIDTH ? saved : Math.round(window.innerWidth * 0.4)
-  })
+  // kept with the other preferences rather than in localStorage alone, which starts empty on each new port
+  const [savedWidth, saveWidth] = useStored<number | null>('refWidth', null)
+  const [width, setWidth] = useState(() => (Number(savedWidth) >= MIN_WIDTH ? Number(savedWidth) : Math.round(window.innerWidth * 0.4)))
   const drag = useRef(false)
 
   const onDown = useCallback((e: React.PointerEvent) => {
@@ -53,11 +53,8 @@ export function RefPanel({ target, depth, themeType, codeTheme, onBack, onClose,
   const onUp = useCallback(() => {
     if (!drag.current) return
     drag.current = false
-    setWidth((w) => {
-      localStorage.setItem('refWidth', String(w))
-      return w
-    })
-  }, [])
+    saveWidth(width)
+  }, [width, saveWidth])
 
   useEffect(() => {
     setText(null)

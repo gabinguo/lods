@@ -351,6 +351,20 @@ assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request
   assert.deepEqual(hits('line 2'), ['2', ...Array.from({ length: 6 }, (_, i) => `${20 + i} gap`), '26', '27', '28', '29'], 'hunk and gap hits come in line order, each once')
 }
 
+// --- a comment's Markdown is built as elements, so nothing in it is ever read as markup ---
+{
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { Markdown } = await import('./src/ui/components/Markdown.js')
+  const md = (text: string) => renderToStaticMarkup(createElement(Markdown, { text })).replace(/^<div class="md ">|<\/div>$/g, '')
+  assert.equal(md('use `a_b` **now**'), '<p>use <code>a_b</code> <strong>now</strong></p>', 'code spans and bold')
+  assert.equal(md('snake_case_name stays'), '<p>snake_case_name stays</p>', 'underscores are names, not emphasis')
+  assert.equal(md('- one\n- two\n\n1. first'), '<ul><li>one</li><li>two</li></ul><ol><li>first</li></ol>', 'lists, by kind')
+  assert.equal(md('```ts\nconst a = `x`\n```\nafter'), '<pre><code>const a = `x`</code></pre><p>after</p>', 'a fenced block is kept verbatim')
+  assert.equal(md('<img src=x onerror=alert(1)>'), '<p>&lt;img src=x onerror=alert(1)&gt;</p>', 'markup in a comment is text')
+  assert.equal(md('[x](javascript:alert(1)) [y](https://a.b/c)'), '<p>[x](javascript:alert(1)) <a href="https://a.b/c" target="_blank" rel="noreferrer noopener">y</a></p>', 'only web links become links')
+}
+
 // --- quick open matches the way an editor's does: letters in order, not a substring ---
 const { score } = await import('./src/ui/fuzzy.js')
 assert.ok(score('sidebar/Comment.tsx', 'sbcm') >= 0, 'initials scattered through a path still match')

@@ -55,6 +55,10 @@ npm run dev            # server on :4747, Vite UI on :5173 (proxies /api)
 npm run build && node dist/cli.js
 ```
 
+A running server keeps the code it started with, while the page is read from
+disk on every load. After a rebuild the status strip says **restart lods** until
+you do.
+
 ## Reading around a change
 
 The diff carries only the changed hunks, so lods fetches both versions of
@@ -80,7 +84,9 @@ A long file is read in sittings, so a file with several hunks carries a
 **Mark viewed** chip under each one. A ticked hunk dims, the file header counts
 them (`3 of 7 hunks`),
 and ticking the last one marks the file viewed. `h` ticks the hunk the cursor
-is in and moves to the next change. A hunk's tick is kept under the lines it
+is in and moves to the next change; with no cursor in a hunk it takes the first
+unread one on screen. The explorer and the status strip count a file read part
+of the way (`2/5`, `1 partly`). A hunk's tick is kept under the lines it
 changes rather than where they sit, so when the file is edited only the hunks
 that changed come back unticked.
 
@@ -269,7 +275,10 @@ the comment box for the lines you covered. Shift-clicking a second line number
 does the same without dragging, and `c` comments on whatever is selected.
 
 The comment box says what it will attach to, and the thread is labelled with
-the range.
+the range. Lines under an unresolved comment are tinted in the gutter.
+
+A comment is read as Markdown: code spans and fenced blocks, bold, italics,
+links and lists. Underscores are left alone, since in a review they are names.
 
 Threads fold to a single line: click the chevron to hide one you have read, or
 the line itself to bring it back. Resolving a thread folds it away
@@ -288,6 +297,9 @@ review and no project gets a state directory of its own:
 ```
 ~/.local/state/lods/<repo>-<hash>/
 ```
+
+Progress and preferences are saved as you go, and a save that fails says so
+rather than leaving a tick that is gone at the next reload.
 
 Nothing is cleaned automatically. Clear it when you decide the review is done:
 

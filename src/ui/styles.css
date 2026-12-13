@@ -258,6 +258,8 @@ kbd { border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding:
 .sidebar li.changed-since .restale { color: var(--mod); font-size: 8px; line-height: 1; flex: none; }
 .files-head .changed-note { color: var(--mod); }
 .sidebar li .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+/* how far into a long file you are: hunks ticked of hunks there */
+.sidebar li .hunks-part { flex: none; font-size: var(--t-xs); color: var(--dim); font-variant-numeric: tabular-nums; }
 /* pinned to the foot of the panel, also when the panel above it is short */
 .sidebar footer { margin-top: auto; padding: 8px 12px; font-size: var(--t-xs); }
 .type { font-weight: 700; font-size: var(--t-xs); width: 12px; }
@@ -358,7 +360,16 @@ button.quiet:hover:not(:disabled) { color: var(--fg); }
 .thread .msg + .msg { border-top: 1px solid var(--line); }
 .thread .reply { padding-left: 28px; }
 .thread .meta { margin-bottom: 2px; font-size: var(--t-xs); }
-.thread .body { white-space: pre-wrap; }
+.thread .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Markdown in a comment. Lists live in the side bar's markup too, so every
+   rule here is scoped: a bullet in a comment must not pick up a file row's look. */
+.md p, .md ul, .md ol, .md pre { margin: 0 0 var(--s2); }
+.md > :last-child { margin-bottom: 0; }
+.md ul, .md ol { padding-left: var(--s5); white-space: normal; }
+.md code { font-family: var(--mono); font-size: var(--t-sm); padding: 1px 4px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--fg) 9%, transparent); }
+.md pre { padding: var(--s2) var(--s3); border-radius: var(--r); background: var(--bg); border: 1px solid var(--line); overflow-x: auto; white-space: pre; }
+.md pre code { padding: 0; background: none; }
+.md a { color: var(--accent-text); }
 .thread-foot { border-top: 1px solid var(--line); }
 .thread-foot.row { gap: var(--s2); padding: 8px 10px; flex-wrap: nowrap; }
 /* a button dressed as the field it turns into */
@@ -555,9 +566,16 @@ button.mini:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, 
 .empty .hint { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); color: var(--dim); font-size: var(--t-sm); }
 
 /* ---- Sidebar: every comment, including ones this view cannot render ---- */
-.comment-list li { display: grid; grid-template-columns: auto auto 1fr auto; align-items: baseline;
-  gap: var(--s2); cursor: pointer; }
-.comment-list .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comment-filter { padding: var(--s1) var(--s3) var(--s2); }
+.comment-file { display: flex; justify-content: space-between; gap: var(--s2); padding: var(--s1) var(--s3); font-size: var(--t-xs); color: var(--dim); }
+.comment-file .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+/* Two lines of the comment, then where it is: at one line a row was mostly its
+   file name, and every comment in a file began the same way. */
+.sidebar .comment-list li { display: block; height: auto; padding: var(--s2) var(--s3) var(--s2) var(--s5); cursor: pointer; }
+.comment-list .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  font-size: var(--t-sm); line-height: 1.5; color: var(--fg); white-space: normal; }
+.comment-list .where { display: block; margin-top: 2px; font-size: var(--t-xs); color: var(--dim); }
+.comment-list .where .tag { margin-left: var(--s2); }
 .comment-list li.elsewhere { opacity: .68; }
 
 /* ---- A comment whose line this diff no longer has ---- */

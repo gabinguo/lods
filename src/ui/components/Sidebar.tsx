@@ -22,6 +22,8 @@ interface Props {
   totalFiles: number
   active: string | null
   viewed: Set<string>
+  /** files read part of the way: how many of their hunks are ticked */
+  hunkProgress: Map<string, { done: number; total: number }>
   /** viewed once, then changed — listed as unviewed, but said out loud */
   changedSinceViewed: Set<string>
   comments: Comment[]
@@ -173,10 +175,19 @@ export function Sidebar(p: Props) {
   }, [active])
   // Which of them this view can actually put on a row, so the list can say so
   // rather than letting the reviewer click into a toast.
-  // comments ticked in the comments panel for a bulk copy
-  const [picked, setPicked] = useState<Set<string>>(new Set())
-  // only ticks on comments that still exist: a deleted one must not count
-  const chosen = useMemo(() => p.allComments.filter((c) => picked.has(c.id)), [p.allComments, picked])
+  // The comments panel shows one side of the review at a time: what still needs
+  // an answer, or what is settled. Mixed, the settled ones bury the open ones.
+  const [showing, setShowing] = useState<'open' | 'resolved'>('open')
+  const openCount = useMemo(() => p.allComments.filter((c) => c.status !== 'resolved').length, [p.allComments])
+  // by file, then by line: the order the diff is read in
+  const listed = useMemo(() => {
+    const byFile = new Map<string, Comment[]>()
+    for (const c of p.allComments) {
+      if ((c.status === 'resolved') !== (showing === 'resolved')) continue
+      byFile.set(c.filePath, [...(byFile.get(c.filePath) ?? []), c])
+    }
+    return [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([path, list]) => ({ path, list: list.sort((a, b) => a.lineNumber - b.lineNumber) }))
+  }, [p.allComments, showing])
   const here = useMemo(() => new Set(comments.map((c) => c.id)), [comments])
   const nodes = useMemo(() => group(files), [files])
   // Only files in the current view can be viewed, so the denominator is honest.
@@ -320,59 +331,60 @@ export function Sidebar(p: Props) {
       {view === 'comments' && (
         <section className="all-comments">
           <h3 className="files-head">
-            <span>Comments <span className="dim">{p.allComments.length} in all</span></span>
-            {p.allComments.length > 0 && (
-              <input
-                type="checkbox"
-                aria-label="Select every comment"
-                title="Select every comment"
-                checked={chosen.length === p.allComments.length}
-                ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < p.allComments.length }}
-                onChange={(e) => setPicked(e.target.checked ? new Set(p.allComments.map((c) => c.id)) : new Set())}
-              />
-            )}
-            {p.allComments.length > 0 && (
-              <button
-                onClick={() => p.onCopyForAgent(chosen.length ? chosen : undefined)}
-                title={chosen.length ? 'Copy the selected comments as a Markdown prompt for a coding agent' : 'Copy every unresolved comment as a Markdown prompt for a coding agent'}
-              >
-                {chosen.length ? `Copy ${chosen.length} for AI` : 'Copy for AI'}
+            <span>Comments</span>
+            {openCount > 0 && (
+              <button onClick={() => p.onCopyForAgent()} title="Copy every unresolved comment as a Markdown prompt for a coding agent">
+                Copy open for AI
               </button>
             )}
           </h3>
           {p.allComments.length === 0 && <p className="panel-empty dim">No comments yet. Press <kbd>c</kbd> on a line to write one.</p>}
           {p.allComments.length > 0 && (
-            <ul className="comment-list">
-              {[...p.allComments]
-                .sort((a, b) => a.filePath.localeCompare(b.filePath) || a.lineNumber - b.lineNumber)
-                .map((c) => (
-                  <li
-                    key={c.id}
-                    onClick={() => p.onComment(c.id)}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onComment(c.id))}
-                    tabIndex={0}
-                    role="button"
-                    title={c.body}
-                    className={here.has(c.id) ? '' : 'elsewhere'}
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label={`Select comment on ${c.filePath}${c.lineNumber ? ` line ${c.lineNumber}` : ''}`}
-                      checked={picked.has(c.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                      onChange={() => setPicked((s) => { const n = new Set(s); if (!n.delete(c.id)) n.add(c.id); return n })}
-                    />
-                    <span className="mono dim">
-                      {c.filePath.split('/').pop()}{c.lineNumber ? `:${c.lineNumber}` : ''}
-                    </span>
-                    <span className="preview">{c.body}</span>
-                    {c.status === 'draft' && <span className="tag draft-tag">draft</span>}
-                    {c.status === 'resolved' && <span className="tag">resolved</span>}
-                    {!here.has(c.id) && <span className="tag">other view</span>}
-                  </li>
-                ))}
-            </ul>
+            <>
+              <div className="comment-filter">
+                <div className="segmented" role="group" aria-label="which comments to list">
+                  {(['open', 'resolved'] as const).map((k) => (
+                    <button key={k} className={showing === k ? 'on' : ''} aria-pressed={showing === k} onClick={() => setShowing(k)}>
+                      {k === 'open' ? `Open ${openCount}` : `Resolved ${p.allComments.length - openCount}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {listed.length === 0 && (
+                <p className="panel-empty dim">{showing === 'open' ? 'Nothing open. Every comment is resolved.' : 'No resolved comments yet.'}</p>
+              )}
+              {listed.map(({ path, list }) => (
+                <div key={path} className="comment-group">
+                  <div className="comment-file mono" title={path}>
+                    <span className="path">{path}</span>
+                    <span>{list.length}</span>
+                  </div>
+                  <ul className="comment-list">
+                    {list.map((c) => (
+                      <li
+                        key={c.id}
+                        onClick={() => p.onComment(c.id)}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), p.onComment(c.id))}
+                        tabIndex={0}
+                        role="button"
+                        title={c.body}
+                        className={here.has(c.id) ? '' : 'elsewhere'}
+                      >
+                        {/* the comment itself leads: it is what tells two rows apart, and the line number is not */}
+                        <span className="preview">{c.body}</span>
+                        <span className="where">
+                          <span className="mono">{c.lineNumber === 0 ? 'whole file' : c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`}</span>
+                          {c.replies.length > 0 && <> · {c.replies.length} {c.replies.length === 1 ? 'reply' : 'replies'}</>}
+                          {' · '}{ago(c.createdAt)}
+                          {c.status === 'draft' && <span className="tag draft-tag">draft</span>}
+                          {!here.has(c.id) && <span className="tag">other view</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </>
           )}
         </section>
       )}
@@ -452,6 +464,11 @@ export function Sidebar(p: Props) {
                   >
                     <FileIcon path={f.name} />
                     <span className="name">{node.dir ? f.name.slice(node.dir.length + 1) : f.name}</span>
+                    {p.hunkProgress.has(f.name) && (
+                      <span className="hunks-part" title={`${p.hunkProgress.get(f.name)!.done} of ${p.hunkProgress.get(f.name)!.total} hunks viewed`}>
+                        {p.hunkProgress.get(f.name)!.done}/{p.hunkProgress.get(f.name)!.total}
+                      </span>
+                    )}
                     {changedSinceViewed.has(f.name) && (
                       <span className="restale" title="You viewed this file, then it changed. It needs another read." aria-label="changed since you viewed it">●</span>
                     )}

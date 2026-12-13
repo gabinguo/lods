@@ -19,6 +19,12 @@ export interface Patchset {
 
 export interface Meta {
   repoName: string
+  /**
+   * The server's own code changed on disk after it started, so it is older than
+   * the page it serves. Absent on a server from before this was reported, which
+   * is older still.
+   */
+  stale?: boolean
   branch: string
   base: string | null
   /** set when the configured base no longer resolves */
