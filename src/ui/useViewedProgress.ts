@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Meta } from '../types'
 import { api } from './api'
-import { nextViewed, splitViewed, upgradeViewed } from './viewed'
+import { hunkSpans, nextViewed, splitViewed, upgradeViewed, viewedHunks } from './viewed'
+
+const NO_FILES: Record<string, string[]> = {}
 
 /**
  * Which files of the current view have been read. `allFiles` is everything the
@@ -13,7 +15,11 @@ export function useViewedProgress(meta: Meta | null, commit: string, allFiles: F
   const [viewedAll, setViewedAll] = useState<Record<string, string[]>>({})
   useEffect(() => {
     api.viewed().then(setViewedAll).catch(() => {})
+    api.viewedHunks().then(setHunksAll).catch(() => {})
   }, [])
+  // Hunks ticked one at a time, per view and then per file. A long file is
+  // read in sittings, and a tick on the file alone cannot say how far you got.
+  const [hunksAll, setHunksAll] = useState<Record<string, Record<string, string[]>>>({})
 
   // Progress is remembered per view and kept on the server, so closing the
   // browser or the server does not lose a long review. The key carries the
@@ -36,9 +42,58 @@ export function useViewedProgress(meta: Meta | null, commit: string, allFiles: F
     [viewKey],
   )
 
+  const hunks = hunksAll[viewKey] ?? NO_FILES
+  const writeHunks = useCallback(
+    (files: Record<string, string[]>) => {
+      setHunksAll((prev) => {
+        const view = { ...prev[viewKey], ...files }
+        for (const path of Object.keys(files)) if (!files[path].length) delete view[path]
+        return { ...prev, [viewKey]: view }
+      })
+      api.setViewedHunks(viewKey, files).catch(() => {})
+    },
+    [viewKey],
+  )
+  const keysOf = useCallback(
+    (path: string) => {
+      const file = allFiles.find((f) => f.name === path)
+      return file ? hunkSpans(file).map((s) => s.key) : []
+    },
+    [allFiles],
+  )
+
+  // Ticking a file ticks its hunks with it, and stores them: when the file
+  // changes later and loses its tick, the hunks that did not change keep theirs,
+  // and only what is new asks to be read.
   const toggleViewed = useCallback(
-    (path: string) => writeViewed(nextViewed(viewedAll[viewKey] ?? [], allFiles, path, !viewed.has(path))),
-    [viewKey, viewedAll, allFiles, viewed, writeViewed],
+    (path: string) => {
+      const on = !viewed.has(path)
+      writeViewed(nextViewed(viewedAll[viewKey] ?? [], allFiles, path, on))
+      writeHunks({ [path]: on ? keysOf(path) : [] })
+    },
+    [viewKey, viewedAll, allFiles, viewed, writeViewed, writeHunks, keysOf],
+  )
+
+  /**
+   * Tick or untick one hunk. The file's own tick follows: the last hunk ticked
+   * marks the file viewed, and unticking a hunk of a viewed file takes the
+   * file's tick away. Returns whether the file ended up viewed.
+   */
+  const toggleHunk = useCallback(
+    (path: string, key: string): boolean => {
+      const file = allFiles.find((f) => f.name === path)
+      if (!file) return false
+      const spans = hunkSpans(file)
+      const ticked = viewedHunks(hunks[path] ?? [], spans, viewed.has(path))
+      if (ticked.has(key)) ticked.delete(key)
+      else ticked.add(key)
+      // rebuilt from the hunks on screen, so keys of hunks since edited away are dropped
+      writeHunks({ [path]: spans.map((s) => s.key).filter((k) => ticked.has(k)) })
+      const all = ticked.size === spans.length
+      if (all !== viewed.has(path)) writeViewed(nextViewed(viewedAll[viewKey] ?? [], allFiles, path, all))
+      return all
+    },
+    [allFiles, hunks, viewed, viewedAll, viewKey, writeHunks, writeViewed],
   )
 
   // Progress written before versions were recorded, pinned once to the files
@@ -67,9 +122,15 @@ export function useViewedProgress(meta: Meta | null, commit: string, allFiles: F
   // (generated clients, renamed fixtures) once the scope has narrowed to it.
   const markShownViewed = useCallback(() => {
     let entries = viewedAll[viewKey] ?? []
-    for (const f of files) if (!viewed.has(f.name)) entries = nextViewed(entries, allFiles, f.name, true)
+    const ticked: Record<string, string[]> = {}
+    for (const f of files) {
+      if (viewed.has(f.name)) continue
+      entries = nextViewed(entries, allFiles, f.name, true)
+      ticked[f.name] = hunkSpans(f).map((s) => s.key)
+    }
     writeViewed(entries)
-  }, [viewedAll, viewKey, files, viewed, allFiles, writeViewed])
+    if (Object.keys(ticked).length) writeHunks(ticked)
+  }, [viewedAll, viewKey, files, viewed, allFiles, writeViewed, writeHunks])
 
-  return { viewed, changedSinceViewed, toggleViewed, markShownViewed }
+  return { viewed, changedSinceViewed, toggleViewed, markShownViewed, hunks, toggleHunk }
 }

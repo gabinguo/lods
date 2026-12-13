@@ -11,6 +11,7 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
           <tr><td><kbd>]</kbd> / <kbd>[</kbd></td><td>next / previous comment</td></tr>
           <tr><td><kbd>c</kbd></td><td>comment on the current change</td></tr>
           <tr><td><kbd>v</kbd></td><td>toggle viewed on current file</td></tr>
+          <tr><td><kbd>h</kbd></td><td>tick the hunk at the cursor viewed, go to the next change</td></tr>
           <tr><td><kbd>x</kbd></td><td>collapse / expand current file</td></tr>
           <tr><td><kbd>/</kbd></td><td>filter files</td></tr>
           <tr><td><kbd>o</kbd></td><td>review scope: which folders are in the review</td></tr>

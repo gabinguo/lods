@@ -28,6 +28,11 @@ export const api = {
   setScope: (s: Scope) => send('PUT', '/api/scope', s).then(json<Scope>),
   viewed: () => fetch('/api/viewed').then(json<Record<string, string[]>>),
   setViewed: (view: string, files: string[]) => send('PUT', '/api/viewed', { view, files }).then(json<Record<string, string[]>>),
+  viewedHunks: () => fetch('/api/viewed-hunks').then(json<Record<string, Record<string, string[]>>>),
+  setViewedHunks: (view: string, files: Record<string, string[]>) =>
+    send('PUT', '/api/viewed-hunks', { view, files }).then(json<Record<string, Record<string, string[]>>>),
+  prefs: () => fetch('/api/prefs').then(json<Record<string, unknown>>),
+  setPrefs: (p: Record<string, unknown>) => send('PUT', '/api/prefs', p).then(json<Record<string, unknown>>),
   setBase: (base: string | null) => send('PUT', '/api/base', { base }).then(json<{ base: string | null }>),
   markRound: () => send('POST', '/api/patchsets').then(json<Patchset>),
   blame: (path: string, line: number, side: string, commit: string) =>

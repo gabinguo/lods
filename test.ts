@@ -261,6 +261,23 @@ assert.equal(setViewed.status, 200)
 const reopened = createApp({ clientDir: repo, base: null })
 assert.deepEqual(await (await reopened.request('/api/viewed')).json(), { all: ['a.ts'] }, 'viewed files survive a restart')
 
+// preferences are kept by the server, since each run is a new origin to the browser
+const putPrefs = (body: unknown) =>
+  app.request('/api/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+assert.equal((await putPrefs({ diffStyle: 'unified' })).status, 200)
+assert.equal((await putPrefs({ theme: 'dark' })).status, 200)
+assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request('/api/prefs')).json(), { diffStyle: 'unified', theme: 'dark' }, 'preferences survive a restart, merged key by key')
+assert.equal((await putPrefs(['split'])).status, 400, 'preferences must be an object')
+
+// hunks ticked inside a file are kept per view and file, and an empty list forgets the file
+const putHunks = (body: unknown) =>
+  app.request('/api/viewed-hunks', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+assert.equal((await putHunks({ view: 'all', files: { 'a.ts': ['k1', 'k2'], 'b.ts': ['k3'] } })).status, 200)
+assert.equal((await putHunks({ view: 'all', files: { 'b.ts': [] } })).status, 200)
+assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request('/api/viewed-hunks')).json(), { all: { 'a.ts': ['k1', 'k2'] } }, 'ticked hunks survive a restart')
+assert.equal((await putHunks({ view: 'all', files: { 'a.ts': 'k1' } })).status, 400, 'hunk keys must be a list')
+assert.equal((await putHunks({ view: 'all', files: { 'a.ts': [] } })).status, 200)
+
 // --- the review scope survives a restart (each run is a new port, so a new
 // browser origin), and a fresh worktree of the project starts from it ---
 const narrowed = { rules: ['-', '+src'], hide: ['*.test.*'] }
@@ -297,6 +314,23 @@ assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request
   const [file] = parsePatchFiles(patch)[0].files
   assert.deepEqual(changeSpans(file).map((s) => `${s.kind}:${s.from}-${s.to}`), ['del:11-11', 'add:11-12', 'del:41-41', 'add:42-42'], 'changed runs land on their own side\'s line numbers')
   assert.deepEqual(matchSpans(file, 'new').map((s) => `${s.side}:${s.from}`), ['additions:11', 'additions:12'], 'a partial diff maps matches through its hunks')
+
+  // --- a hunk is ticked viewed under its changed lines, so the tick outlives edits elsewhere ---
+  const { hunkSpans, viewedHunks, hunkAt } = await import('./src/ui/viewed.js')
+  const spans = hunkSpans(file)
+  assert.deepEqual(spans.map((s) => `${s.anchor.side}:${s.anchor.line}`), ['additions:14', 'additions:42'], 'the tick sits under the last row of its hunk')
+  assert.deepEqual(spans.map((s) => `${s.lastChange.side}:${s.lastChange.line}`), ['additions:12', 'additions:42'], 'and reading resumes after its last changed line')
+  assert.equal(hunkAt(spans, 'deletions', 41)?.key, spans[1].key, 'a cursor line finds its hunk on its own side')
+  assert.equal(hunkAt(spans, 'additions', 30), undefined, 'and none between hunks')
+  // the same two changes, pushed down three lines by an edit above, with one changed line reworded
+  const moved = parsePatchFiles(patch.replace('@@ -10,4 +10,5 @@', '@@ -13,4 +13,5 @@').replace('@@ -40,2 +41,2 @@', '@@ -43,2 +44,2 @@').replace('+here', '+there'))[0].files[0]
+  const later = hunkSpans(moved)
+  assert.equal(later[0].key, spans[0].key, 'a hunk that only moved keeps its key')
+  assert.notEqual(later[1].key, spans[1].key, 'a hunk whose change was edited gets a new one')
+  assert.deepEqual(viewedHunks(spans.map((s) => s.key), later, false), new Set([later[0].key]), 'so only the edited hunk asks to be read again')
+  assert.equal(viewedHunks([], later, true).size, 2, 'a file ticked as a whole has every hunk viewed')
+  const twice = hunkSpans(parsePatchFiles(patch.replace('@@ -40,2 +41,2 @@', '@@ -40,2 +41,3 @@').replace('-gone', '-old one').replace('+here', '+new one\n+new two'))[0].files[0])
+  assert.notEqual(twice[0].key, twice[1].key, 'two hunks making the same change are told apart')
 
   // find in file walks the lines the diff shows, in reading order, a context line once
   const { searchFile } = await import('./src/ui/find.js')

@@ -19,12 +19,13 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
 
   return (
     <div className="comment-box">
-      {heading && <div className="comment-box-heading dim">{heading}</div>}
+      {heading && <div className="comment-box-heading">{heading}</div>}
       <textarea
         ref={ref}
         rows={3}
         value={body}
         placeholder={placeholder}
+        aria-label={heading ?? placeholder ?? 'Comment'}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey)) {
@@ -34,9 +35,13 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
           if (e.key === 'Escape') onCancel()
         }}
       />
-      <div className="row">
-        <button onClick={onCancel}>Cancel</button>
-        <button className="primary" disabled={!body.trim()} onClick={submit}>{submitLabel}</button>
+      <div className="comment-box-foot">
+        {/* said here rather than in the placeholder, which is gone at the first keystroke */}
+        <span className="dim"><kbd>⇧</kbd> <kbd>↵</kbd> post · <kbd>Esc</kbd> cancel</span>
+        <span className="row">
+          <button className="quiet" onClick={onCancel}>Cancel</button>
+          <button className="primary" disabled={!body.trim()} onClick={submit}>{submitLabel}</button>
+        </span>
       </div>
     </div>
   )

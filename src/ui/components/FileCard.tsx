@@ -13,12 +13,13 @@ import { tokenAtPoint } from './tokenAtPoint'
 import { FileIcon } from '../fileIcon'
 import { LINE_ROW, lineOf, rowSelector } from '../diffDom'
 import { diffStat } from '../diffStat'
+import { hunkSpans, viewedHunks } from '../viewed'
 import { MATCH_HIGHLIGHT } from '../selectionMatches'
 import { FIND_CURRENT, FIND_HIGHLIGHT } from './FindBar'
 import { diagsByPath } from './Ruler'
 
 type Pending = { side: AnnotationSide; lineNumber: number; startLine?: number }
-type Anno = Comment | { pending: Pending } | { diag: Diagnostic }
+type Anno = Comment | { pending: Pending } | { diag: Diagnostic } | { hunk: string; nth: number }
 
 export interface SymbolHandlers {
   onTokenClick: (path: string, line: number, col: number, symbol: string, e: MouseEvent) => void
@@ -49,6 +50,9 @@ interface Props extends SymbolHandlers {
   changedLines: number
   onExpand: () => void
   onToggleViewed: () => void
+  /** keys of the hunks ticked off in this file; see hunkSpans */
+  hunksViewed: readonly string[]
+  onToggleHunk: (key: string) => void
   comments: Comment[]
   /** a keyboard request to comment at this cursor; the nonce re-triggers a repeat */
   commentAt: { at: Cursor; nonce: number } | null
@@ -365,13 +369,52 @@ export const FileCard = memo(function FileCard(props: Props) {
     return () => void diagsByPath.delete(file.name)
   }, [file.name, inDiff])
 
+  // A file with one hunk has nothing to tick but the file itself.
+  const spans = useMemo(() => (file.hunks.length > 1 ? hunkSpans(file) : []), [file])
+  const ticked = useMemo(() => viewedHunks(props.hunksViewed, spans, viewed), [props.hunksViewed, spans, viewed])
+
+  // Two things are painted onto rows the renderer owns: a hunk already read
+  // steps back, so what is left to read stands out, and the lines an unsettled
+  // comment covers are tinted in the gutter, so a range comment shows its range.
+  // The rows live in the renderer's shadow root and come and go as it scrolls,
+  // so they are styled by a stylesheet handed to that root rather than by
+  // touching them: nothing to redo when a row is repainted, and the renderer,
+  // which rebuilds a file for any change to its options, never hears of it.
+  const marks = useRef<{ sheet: CSSStyleSheet; css: string } | null>(null)
+  useEffect(() => {
+    const root = host.current?.querySelector('diffs-container')?.shadowRoot
+    if (!root || typeof CSSStyleSheet === 'undefined') return
+    const read = viewed ? [] : spans.filter((s) => ticked.has(s.key)).flatMap((s) =>
+      Array.from({ length: s.rows.count }, (_, i) => `[data-line-index^="${s.rows.from + i},"]`))
+    // a line number names a row only together with its side: unified view prints
+    // both sides in one gutter, split view prints the old numbers in its own column
+    const noted = comments.filter((c) => c.lineNumber > 0 && c.status !== 'resolved').flatMap((c) =>
+      Array.from({ length: Math.min(c.lineNumber - (c.startLine ?? c.lineNumber), 500) + 1 }, (_, i) => {
+        const n = `[data-column-number="${c.lineNumber - i}"]`
+        return c.side === 'deletions'
+          ? `[data-unified] ${n}[data-line-type*="deletion"],[data-deletions] ${n}`
+          : `[data-unified] ${n}:not([data-line-type*="deletion"]),[data-additions] ${n}`
+      }))
+    const css =
+      (read.length ? `${read.join(',')} { opacity: .5; }` : '') +
+      (noted.length ? `${noted.join(',')} { background-color: color-mix(in srgb, var(--accent-text) 16%, transparent); color: var(--accent-text); }` : '')
+    marks.current ??= { sheet: new CSSStyleSheet(), css: '' }
+    if (!root.adoptedStyleSheets.includes(marks.current.sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, marks.current.sheet]
+    if (marks.current.css === css) return
+    marks.current.sheet.replaceSync(css)
+    marks.current.css = css
+  })
+
   // Memoised for the same reason as the options: a fresh array here is a
   // fresh set of annotations to the renderer, and it rebuilds every row.
   const annotations = useMemo(() => [
     ...comments.filter((c) => c.lineNumber > 0).map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
     ...inDiff.map((d) => ({ side: 'additions' as const, lineNumber: d.line, metadata: { diag: d } as Anno })),
     ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
-  ] as DiffLineAnnotation<Anno>[], [comments, inDiff, pending])
+    // the tick closes its hunk, under the last row; whether it is ticked is read
+    // when it is drawn, so ticking one does not rebuild the rows
+    ...spans.map((s, i) => ({ side: s.anchor.side, lineNumber: s.anchor.line, metadata: { hunk: s.key, nth: i + 1 } as Anno })),
+  ] as DiffLineAnnotation<Anno>[], [comments, inDiff, pending, spans])
 
   // Only offered once the whole-file diff has loaded; a hunk-only diff has no
   // unchanged lines to show.
@@ -443,6 +486,11 @@ export const FileCard = memo(function FileCard(props: Props) {
       {inDiff.length > 0 && (
         <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={inDiff.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
           {errors ? `${errors} type error${errors > 1 ? 's' : ''}` : `${inDiff.length} warning${inDiff.length > 1 ? 's' : ''}`}
+        </span>
+      )}
+      {!viewed && ticked.size > 0 && (
+        <span className="hunk-count" title="Hunks of this file you have ticked as viewed. The last one ticks the file.">
+          {ticked.size} of {spans.length} hunks
         </span>
       )}
       {props.changedSinceViewed && (
@@ -517,7 +565,7 @@ export const FileCard = memo(function FileCard(props: Props) {
           {fileDraft && (
             <CommentBox
               heading={`Commenting on ${file.name}`}
-              placeholder="Comment on the whole file… (⇧↵ to post, Esc to cancel)"
+              placeholder="Comment on the whole file…"
               submitLabel="Comment"
               onSubmit={(body) => {
                 props.onAdd({ filePath: file.name, side: 'additions', lineNumber: 0, lineContent: '', body })
@@ -587,7 +635,7 @@ export const FileCard = memo(function FileCard(props: Props) {
               return (
                 <CommentBox
                   heading={pen.startLine ? `Commenting on ${span}` : `Commenting on ${span} · shift-click another + to extend`}
-                  placeholder="Comment… (⇧↵ to post, Esc to cancel)"
+                  placeholder="What should change here?"
                   submitLabel="Comment"
                   onSubmit={(body) => {
                     props.onAdd({
@@ -611,6 +659,27 @@ export const FileCard = memo(function FileCard(props: Props) {
                     anchor.current = null
                   }}
                 />
+              )
+            }
+            if ('hunk' in m) {
+              return (
+                <div className="hunk-viewed">
+                  <button
+                    className="hunk-tick"
+                    aria-pressed={ticked.has(m.hunk)}
+                    aria-label={`Hunk ${m.nth} of ${spans.length} in ${file.name} viewed`}
+                    title={ticked.has(m.hunk) ? 'Viewed. Click to take the tick away  (h)' : 'Mark this hunk viewed and dim it  (h)'}
+                    onClick={() => props.onToggleHunk(m.hunk)}
+                  >
+                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 8.5l3.2 3.2L13 5" />
+                    </svg>
+                    {ticked.has(m.hunk) ? 'Viewed' : 'Mark viewed'}
+                  </button>
+                  <span className="hunk-hint">
+                    hunk {m.nth} of {spans.length}{!ticked.has(m.hunk) && <> · press <kbd>h</kbd></>}
+                  </span>
+                </div>
               )
             }
             if ('diag' in m) {

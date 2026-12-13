@@ -9,13 +9,13 @@ import { Palette, type Command } from './components/Palette'
 import { FindBar } from './components/FindBar'
 import { FileCard } from './components/FileCard'
 import { RefPanel } from './components/RefPanel'
-import { Ruler } from './components/Ruler'
+import { Ruler, lineOffset } from './components/Ruler'
 import { SymbolMenu } from './components/SymbolMenu'
 import { useKeys } from './useKeys'
 import { useSymbols } from './useSymbols'
 import { jumpHunk, resetHunkCursor, revealComment, type Cursor } from './hunkNav'
 import { useFullDiffs } from './useFullDiffs'
-import { fileKey } from './viewed'
+import { fileKey, hunkAt, hunkSpans, viewedHunks } from './viewed'
 import { useReview } from './useReview'
 import { useBlame } from './useBlame'
 import { useFollowScroll } from './useFollowScroll'
@@ -35,6 +35,7 @@ import { DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } from './componen
 export type DiffStyle = 'split' | 'unified'
 
 const NO_COMMENTS: Comment[] = []
+const NO_HUNKS: readonly string[] = []
 
 /**
  * Is this comment's line inside a hunk this file prints? A hunk header covers
@@ -314,7 +315,30 @@ export function App() {
     [comments, commit, jumpComment, moveCursor],
   )
 
-  const { viewed, changedSinceViewed, toggleViewed, markShownViewed } = useViewedProgress(meta, commit, allFiles, files, setToast)
+  const { viewed, changedSinceViewed, toggleViewed, markShownViewed, hunks: hunksViewed, toggleHunk } = useViewedProgress(meta, commit, allFiles, files, setToast)
+
+  // Tick the hunk the cursor is in and move on to the next change, so a long
+  // file is read as: n to land, h when done with it, and so on down.
+  const tickHunk = useCallback(() => {
+    const at = cursor.current
+    const file = at && allFiles.find((f) => f.name === at.path)
+    const spans = file && file.hunks.length > 1 ? hunkSpans(file) : []
+    const span = at && hunkAt(spans, at.side, at.line)
+    if (file && file.hunks.length === 1) return setToast('this file is one hunk: press v to mark it viewed')
+    if (!at || !span) return setToast('press n to move to a change first')
+    const was = viewedHunks(hunksViewed[at.path] ?? NO_HUNKS, spans, viewed.has(at.path)).has(span.key)
+    const fileDone = toggleHunk(at.path, span.key)
+    if (was) return
+    // carry on from the end of this hunk; a file just finished folds, so from its top
+    const scroller = document.querySelector<HTMLElement>('.main .scroll')
+    const card = document.getElementById(`file-${at.path}`)
+    if (!scroller || !card) return
+    const top = card.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+    const end = fileDone ? undefined : lineOffset(card, span.lastChange.line, span.lastChange.side)
+    scroller.dataset.hunkAt = String(top + (end ?? 0))
+    // after the fold has been laid out, or the jump would measure the open card
+    requestAnimationFrame(() => requestAnimationFrame(() => hunk(1)))
+  }, [allFiles, hunksViewed, viewed, toggleHunk, hunk])
 
   const toggleFoldAll = useCallback(() => setFoldAll((p) => ({ folded: !p?.folded, nonce: Date.now() })), [])
 
@@ -413,6 +437,7 @@ export function App() {
         '[': () => jumpComment(-1),
         c: commentHere,
         v: () => active && toggleViewed(active),
+        h: tickHunk,
         x: () => {
           if (!active) return
           setFoldOne({ path: active, nonce: Date.now() })
@@ -437,7 +462,7 @@ export function App() {
         Escape: () => (help ? setHelp(false) : sym.close()),
         Backspace: sym.back,
       }),
-      [step, hunk, jumpComment, commentHere, active, toggleViewed, setFoldOne, markReviewed, submitReview, toggleFoldAll, help, sym.close, sym.back, setDiffStyle, setTheme],
+      [step, hunk, jumpComment, commentHere, active, toggleViewed, tickHunk, setFoldOne, markReviewed, submitReview, toggleFoldAll, help, sym.close, sym.back, setDiffStyle, setTheme],
     ),
   )
 
@@ -553,6 +578,8 @@ export function App() {
                 changedLines={changedLines(f)}
                 onExpand={() => toggleExpanded(f.name)}
                 onToggleViewed={() => toggleViewed(f.name)}
+                hunksViewed={hunksViewed[f.name] ?? NO_HUNKS}
+                onToggleHunk={(key) => toggleHunk(f.name, key)}
                 comments={commentsByFile.get(f.name) ?? NO_COMMENTS}
                 commentAt={commentAt?.at.path === f.name ? commentAt : null}
                 reveal={revealFile?.path === f.name ? revealFile : null}

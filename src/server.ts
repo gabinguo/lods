@@ -62,12 +62,18 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   const store = new CommentStore(join(dir, 'comments.json'), review())
   const patchsets = new PatchsetStore(join(dir, 'patchsets.json'), review())
   const viewed = new JsonFile<Record<string, string[]>>(join(dir, 'viewed.json'), {})
+  // hunks ticked off inside a file not yet read to the end: view, then path, then hunk keys
+  const viewedHunks = new JsonFile<Record<string, Record<string, string[]>>>(join(dir, 'viewed-hunks.json'), {})
   // the review scope is kept per worktree; the last one set in any worktree of
   // the project seeds a worktree that has none yet, since they review the same code
   type Scope = { rules: string[]; hide: string[] }
   const scope = new JsonFile<Scope | null>(join(dir, 'scope.json'), null)
   const projectScopes = new JsonFile<Record<string, Scope>>(join(stateRoot(), 'project-scopes.json'), {})
   const project = commonDir()
+  // interface preferences are kept here rather than only in the browser: the
+  // server takes a random free port by default, every port is its own origin,
+  // and so localStorage starts empty on each run
+  const prefs = new JsonFile<Record<string, unknown>>(join(stateRoot(), 'prefs.json'), {})
 
   // The review base starts from the command line but can be changed from the
   // sidebar; restarting the server to review a different range is not a workflow.
@@ -170,6 +176,14 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json(scope.write(next))
   })
 
+  app.get('/api/prefs', (c) => c.json(prefs.read()))
+
+  app.put('/api/prefs', async (c) => {
+    const b = await c.req.json<unknown>().catch(() => null)
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return c.json({ error: 'an object of preferences is required' }, 400)
+    return c.json(prefs.write({ ...prefs.read(), ...b }))
+  })
+
   app.put('/api/viewed', async (c) => {
     const { view, files } = await c.req.json<{ view: string; files: string[] }>()
     if (typeof view !== 'string' || !Array.isArray(files) || !files.every((f) => typeof f === 'string')) return c.json({ error: 'view and files required' }, 400)
@@ -177,6 +191,27 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     if (files.length) all[view] = files
     else delete all[view]
     return c.json(viewed.write(all))
+  })
+
+  app.get('/api/viewed-hunks', (c) => c.json(viewedHunks.read()))
+
+  // one call carries every file a tick touched: marking a whole review viewed is one write
+  app.put('/api/viewed-hunks', async (c) => {
+    const b = await c.req.json<{ view?: unknown; files?: unknown }>().catch(() => null)
+    const files = b?.files
+    const ok =
+      typeof b?.view === 'string' && !!files && typeof files === 'object' && !Array.isArray(files) &&
+      Object.values(files).every((v) => Array.isArray(v) && v.every((k) => typeof k === 'string'))
+    if (!ok) return c.json({ error: 'view and files required' }, 400)
+    const all = viewedHunks.read()
+    const view = { ...all[b!.view as string] }
+    for (const [path, keys] of Object.entries(files as Record<string, string[]>)) {
+      if (keys.length) view[path] = keys
+      else delete view[path]
+    }
+    if (Object.keys(view).length) all[b!.view as string] = view
+    else delete all[b!.view as string]
+    return c.json(viewedHunks.write(all))
   })
 
   /**

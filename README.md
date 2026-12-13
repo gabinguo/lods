@@ -76,6 +76,14 @@ back unticked and unfolds itself, marked **changed since viewed** — the way
 GitLab unticks a file that changed under a review. The explorer counts them
 beside the viewed tally, so a review that says `12 of 12 viewed` really means it.
 
+A long file is read in sittings, so a file with several hunks carries a
+**Mark viewed** chip under each one. A ticked hunk dims, the file header counts
+them (`3 of 7 hunks`),
+and ticking the last one marks the file viewed. `h` ticks the hunk the cursor
+is in and moves to the next change. A hunk's tick is kept under the lines it
+changes rather than where they sit, so when the file is edited only the hunks
+that changed come back unticked.
+
 ## Reviewing one part at a time
 
 A branch that touches the UI, the server and the tests at once is often read
@@ -114,6 +122,7 @@ of the panel you are already in.
 |-----|--------|
 | `j` / `k` | next / previous file |
 | `v` | mark current file viewed (collapses it) |
+| `h` | tick the hunk at the cursor viewed, go to the next change |
 | `s` | split / unified |
 | `t` | light / dark / follow the system |
 | `a` | collapse / expand every file |

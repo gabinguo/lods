@@ -301,6 +301,18 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 .viewed:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
 .viewed:has(input:checked) { color: var(--fg); }
 .viewed input { margin: 0; }
+/* The tick that closes a hunk: a chip under its last row, at the left where
+   the code is and the eye already rests. It turns green once ticked, so a
+   read hunk is told from an unread one by more than its dimming. */
+.hunk-viewed { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); font-family: var(--sans); }
+button.hunk-tick { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; padding: 0 9px; border-radius: var(--r-full);
+  font-size: var(--t-xs); font-weight: 600; background: none; box-shadow: none; }
+button.hunk-tick[aria-pressed="true"] { color: var(--add); background: color-mix(in srgb, var(--add) 12%, transparent);
+  border-color: color-mix(in srgb, var(--add) 35%, transparent); }
+button.hunk-tick[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--add) 18%, transparent); }
+.hunk-hint { font-size: var(--t-xs); color: var(--dim); }
+.hunk-count { font-size: var(--t-xs); padding: 0 6px; border-radius: var(--r-full); white-space: nowrap;
+  color: var(--dim); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 /* The renderer sizes and places this button, but its default position still
    sits on top of the last digit of the line number. Nudge it clear of the
    numbers and into the margin before the code. */
@@ -313,25 +325,50 @@ button.badge:hover { background: color-mix(in srgb, var(--accent) 30%, transpare
 .gutter-add:hover { filter: brightness(1.12); }
 .gutter-add:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
-.comment-box, .thread { margin: 8px 12px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--bg); font-family: var(--sans); box-shadow: var(--shadow); }
-.comment-box-heading { font-size: var(--t-xs); margin-bottom: 4px; }
-.comment-box textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); resize: vertical; }
-.comment-box .row { justify-content: flex-end; margin-top: 6px; }
+/* A thread and the box that starts one are the same raised card: a step off
+   the code's own surface, so a comment is found by scanning, not by reading.
+   Each is built of bands (head, messages, foot) that carry their own padding. */
+.comment-box, .thread { margin: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 3%, var(--bg)); font-family: var(--sans); box-shadow: var(--shadow); }
+/* a new comment is the one thing on screen waiting on you */
+.comment-box { border-color: var(--accent); }
+.comment-box-heading { padding: 6px 12px; font-size: var(--t-xs); color: var(--dim); border-bottom: 1px solid var(--line); }
+.comment-box textarea { display: block; width: calc(100% - 20px); margin: 10px; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); resize: vertical; }
+.comment-box-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; padding: 8px 10px; border-top: 1px solid var(--line); font-size: var(--t-xs); }
+button.quiet { border-color: transparent; background: none; box-shadow: none; color: var(--dim); }
+button.quiet:hover:not(:disabled) { color: var(--fg); }
+/* editing or replying happens inside the thread's card, so the box brings no card of its own */
+.thread .comment-box { margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .thread.resolved { opacity: .7; }
-.thread .msg + .msg { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
-.thread .reply { margin-left: 16px; }
-.thread .meta { margin-bottom: 2px; }
+.thread-head { display: flex; align-items: center; gap: var(--s2); min-height: 32px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); font-size: var(--t-xs); }
+.thread-where { font-family: var(--mono); color: var(--dim); white-space: nowrap; font-size: var(--t-xs); }
+/* Where the thread stands, as a word and a dot: colour alone would not say it. */
+.thread-status { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--r-full); white-space: nowrap;
+  font-size: var(--t-xs); font-weight: 600; color: var(--status); border: 1px solid color-mix(in srgb, var(--status) 35%, transparent); }
+.thread-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--status); }
+.thread-status.open { --status: var(--accent-text); }
+.thread-status.draft { --status: var(--mod); }
+.thread-status.resolved { --status: var(--add); }
+.thread-tools { display: flex; gap: 2px; margin-left: auto; }
+.thread-tools button { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 5px; box-shadow: none;
+  border-color: transparent; background: none; color: var(--dim); font-size: var(--t-xs); white-space: nowrap; }
+.thread-tools button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 7%, transparent); border-color: transparent; color: var(--fg); }
+.thread-tools button.danger:hover:not(:disabled) { color: var(--del); background: color-mix(in srgb, var(--del) 12%, transparent); }
+.thread .msg { padding: 10px 12px; }
+.thread .msg + .msg { border-top: 1px solid var(--line); }
+.thread .reply { padding-left: 28px; }
+.thread .meta { margin-bottom: 2px; font-size: var(--t-xs); }
 .thread .body { white-space: pre-wrap; }
-.thread .tag { margin-left: 6px; color: var(--add); font-size: var(--t-xs); }
-/* Five bordered buttons under every comment outweighed the comment. They are
-   quiet text until pointed at, and the destructive one stands apart at the far end. */
-.thread .actions { margin-top: 6px; gap: 2px; flex-wrap: nowrap; }
-.thread .actions button { box-shadow: none; padding: 1px 6px; font-size: var(--t-sm); border-color: transparent; background: none; color: var(--dim); white-space: nowrap; }
-.thread .actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 7%, transparent); border-color: transparent; color: var(--fg); }
-.thread .actions button.primary { background: var(--accent); color: var(--accent-fg); }
-.thread .actions button.primary:hover:not(:disabled) { background: color-mix(in srgb, #fff 10%, var(--accent)); color: var(--accent-fg); }
-.thread .actions button.danger { margin-left: auto; }
-.thread .actions button.danger:hover:not(:disabled) { color: var(--del); background: color-mix(in srgb, var(--del) 12%, transparent); }
+.thread-foot { border-top: 1px solid var(--line); }
+.thread-foot.row { gap: var(--s2); padding: 8px 10px; flex-wrap: nowrap; }
+/* a button dressed as the field it turns into */
+button.reply-field { flex: 1; min-width: 0; text-align: left; box-shadow: none; background: var(--bg); border-color: var(--line); color: var(--dim); cursor: text; }
+button.reply-field:hover:not(:disabled) { background: var(--bg); border-color: var(--line-strong); }
+button.reply-field:active:not(:disabled) { transform: none; }
+/* settling a thread is what it is for, and it is said in the green a viewed hunk is */
+button.resolve { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; box-shadow: none; white-space: nowrap;
+  color: var(--add); background: color-mix(in srgb, var(--add) 12%, transparent); border-color: color-mix(in srgb, var(--add) 35%, transparent); }
+button.resolve:hover:not(:disabled) { background: color-mix(in srgb, var(--add) 18%, transparent); }
 
 /* ---- Modal overlays: one <dialog> shell, two panels ---- */
 /* no ring on the dialog itself: with nothing focusable inside, the browser focuses the
@@ -494,12 +531,11 @@ button.mini:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, 
 
 /* A comment folded down to one line: enough to know it is there, small enough
    to read past. */
-.thread.collapsed { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; }
+.thread.collapsed { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; font-size: var(--t-sm); }
 .thread.collapsed:hover { border-color: var(--dim); }
 .thread.collapsed .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .thread-toggle { box-shadow: none; padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: var(--t-xs); line-height: 1; }
 .thread-toggle:hover { color: var(--fg); background: none; }
-.thread .meta { display: flex; align-items: center; gap: 6px; }
 
 /* ---- Loading and empty: the two states that were one centred sentence ---- */
 /* A skeleton shaped like what is coming, so the layout does not jump when the
