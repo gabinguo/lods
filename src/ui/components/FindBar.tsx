@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import { paintHits, revealHit, searchFile } from '../find'
+import { Icon } from '../icons'
+import { IconButton } from './ui'
 
 export const FIND_HIGHLIGHT = 'lods-find'
 export const FIND_CURRENT = 'lods-find-current'
@@ -100,32 +102,37 @@ export function FindBar({ file, seed, onOpen, onClose }: Props) {
 
   return (
     <div className="find" role="search" aria-label={`Find in ${file.name}`}>
-      <input
-        ref={input}
-        value={term}
-        placeholder="Find"
-        aria-label="Find in file"
-        spellCheck={false}
-        onChange={(e) => setTerm(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
-          else if (e.key === 'Escape') { e.preventDefault(); onClose() }
-          else if (e.key === 'c' && e.altKey) { e.preventDefault(); setMatchCase((m) => !m) }
-        }}
-      />
-      <button
-        className={`find-opt${matchCase ? ' on' : ''}`}
-        aria-pressed={matchCase}
-        title="Match case  (alt+c)"
-        onClick={() => setMatchCase((m) => !m)}
-      >Aa</button>
+      <span className="find-field">
+        <Icon.search size={14} aria-hidden="true" />
+        <input
+          ref={input}
+          value={term}
+          placeholder="Find"
+          aria-label="Find in file"
+          spellCheck={false}
+          onChange={(e) => setTerm(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) }
+            else if (e.key === 'Escape') { e.preventDefault(); onClose() }
+            else if (e.key === 'c' && e.altKey) { e.preventDefault(); setMatchCase((m) => !m) }
+          }}
+        />
+        <button
+          type="button"
+          className={`find-opt${matchCase ? ' on' : ''}`}
+          aria-pressed={matchCase}
+          aria-label="Match case"
+          title="Match case  (alt+c)"
+          onClick={() => setMatchCase((m) => !m)}
+        >Aa</button>
+      </span>
       <span className="find-count" aria-live="polite">
         {!term ? '' : hits.length ? `${at + 1} of ${hits.length}` : 'No results'}
       </span>
-      <button className="mini" title="Previous match  (shift+enter)" aria-label="Previous match" disabled={!hits.length} onClick={() => step(-1)}>↑</button>
-      <button className="mini" title="Next match  (enter)" aria-label="Next match" disabled={!hits.length} onClick={() => step(1)}>↓</button>
+      <IconButton icon={Icon.arrowUp} label="Previous match  (shift+enter)" disabled={!hits.length} onClick={() => step(-1)} />
+      <IconButton icon={Icon.arrowDown} label="Next match  (enter)" disabled={!hits.length} onClick={() => step(1)} />
       <span className="find-file mono" title={file.name}>{file.name.split('/').pop()}</span>
-      <button className="mini" title="Close  (escape)" aria-label="Close find" onClick={onClose}>✕</button>
+      <IconButton icon={Icon.close} label="Close find  (escape)" onClick={onClose} />
     </div>
   )
 }

@@ -5,6 +5,7 @@ import type { Comment } from '../types'
 import { api } from './api'
 import { Sidebar, type View } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
+import { ReviewBar } from './components/ReviewBar'
 import { Palette, type Command } from './components/Palette'
 import { FindBar } from './components/FindBar'
 import { FileCard } from './components/FileCard'
@@ -83,6 +84,8 @@ export function App() {
   const [scope, setScopeState] = useState<Scope>(EMPTY_SCOPE)
   const [scopeOpen, setScopeOpen] = useState(false)
   const [help, setHelp] = useState(false)
+  // the palette's way into the review bar's finish panel
+  const [openFinish, setOpenFinish] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   // progress and preferences save themselves; when one does not, the screen must not go on looking saved
   useEffect(() => onSaveFailed((what) => setToast(`Could not save ${what}. Is lods still running, and up to date?`)), [])
@@ -389,6 +392,17 @@ export function App() {
 
   const toggleFoldAll = useCallback(() => setFoldAll((p) => ({ folded: !p?.folded, nonce: Date.now() })), [])
 
+  // the next file in reading order that is not viewed yet, wrapping round: the
+  // review bar's progress and the finish panel both offer it
+  const nextUnviewed = useCallback(() => {
+    if (!files.length) return
+    const i = files.findIndex((f) => f.name === active)
+    const order = [...files.slice(i + 1), ...files.slice(0, i + 1)]
+    const next = order.find((f) => !viewed.has(f.name))
+    if (!next) return setToast('every file in this view is viewed')
+    openFile(next.name)
+  }, [files, active, viewed, openFile])
+
   const toggleExpanded = useCallback((path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev)
@@ -461,6 +475,7 @@ export function App() {
       { id: 'scope', label: 'Review scope: choose folders', hint: 'o', run: () => setScopeOpen(true) },
       { id: 'scope-clear', label: 'Review scope: everything', run: () => setScope(EMPTY_SCOPE) },
       { id: 'viewed-all', label: 'Mark every file shown as viewed', run: markShownViewed },
+      { id: 'finish', label: 'Finish review: progress, drafts, rounds, hand-off', run: () => setOpenFinish(Date.now()) },
       { id: 'submit', label: 'Submit review (publish drafts)', hint: 'S', run: submitReview },
       { id: 'side', label: 'Show or hide the side bar', hint: '⌘B', run: () => setSideOpen((v) => !v) },
       { id: 'explorer', label: 'Show the Explorer', run: () => (setSideView('files'), setSideOpen(true)) },
@@ -551,6 +566,31 @@ export function App() {
 
   return (
     <div className="shell">
+    <ReviewBar
+      meta={meta}
+      commit={commit}
+      onCommit={(c) => {
+        setCommit(c)
+        setActive(null)
+        moveCursor(null)
+        resetHunkCursor(document.querySelector<HTMLElement>('.main .scroll'))
+      }}
+      onBase={changeBase}
+      files={files}
+      viewed={viewed}
+      hunkProgress={hunkProgress}
+      comments={visible}
+      allComments={comments}
+      draftsTotal={draftsTotal}
+      diffStyle={diffStyle}
+      onDiffStyle={setDiffStyle}
+      onShowComments={() => (setSideView('comments'), setSideOpen(true))}
+      onSubmitReview={submitReview}
+      onMarkRound={markReviewed}
+      onCopyForAgent={() => copyForAgent()}
+      onNextUnviewed={nextUnviewed}
+      openFinish={openFinish}
+    />
     <div className="app">
       <Sidebar
         meta={meta}
@@ -740,17 +780,12 @@ export function App() {
     <Palette files={scopedFiles.map((f) => f.name)} commands={commands} onFile={openFile} />
     <StatusBar
       meta={meta}
-      files={files}
       viewed={viewed}
-      hunkProgress={hunkProgress}
-      comments={visible}
-      draftsTotal={draftsTotal}
       offline={offline}
       blame={focus && blame ? { line: focus.line, ...blame } : null}
       active={active}
       onToggleViewed={toggleViewed}
-      onView={setSideView}
-      onSubmitReview={submitReview}
+      onView={(v) => (setSideView(v), setSideOpen(true))}
       onHelp={() => setHelp(true)}
     />
     </div>

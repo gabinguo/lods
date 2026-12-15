@@ -1,38 +1,119 @@
+import { Fragment } from 'react'
 import { Overlay } from './Overlay'
+import { IconButton } from './ui'
+import { Icon } from '../icons'
+
+interface Group {
+  title: string
+  /** keys, then what they do; "|" separates two ways to press it, a space a key from a pointer word */
+  rows: [string, string][]
+}
+
+// grouped by task, in two columns of about the same height
+const COLUMNS: Group[][] = [
+  [
+    {
+      title: 'Move',
+      rows: [
+        ['j|k', 'Next or previous file'],
+        ['n|p', 'Next or previous change'],
+        [']|[', 'Next or previous comment'],
+        ['⌘P', 'Go to file'],
+        ['⌘⇧P|F1', 'Command palette'],
+      ],
+    },
+    {
+      title: 'Comment',
+      rows: [
+        ['c', 'Comment on the change or selection'],
+        ['⇧↵|⌘↵', 'Post'],
+        ['Esc', 'Cancel'],
+      ],
+    },
+    {
+      title: 'Code intelligence',
+      rows: [
+        ['⌘ click', 'Go to definition, or its references'],
+        ['⌥ click', 'Find references'],
+        ['right-click', 'Definition, references, copy location'],
+        ['hover', 'Type info'],
+        ['⌫|Esc', 'Back or close the Reference panel'],
+      ],
+    },
+  ],
+  [
+    {
+      title: 'Review',
+      rows: [
+        ['v', 'Mark the file viewed'],
+        ['h', 'Tick the hunk, go to the next'],
+        ['m', 'Mark a review round'],
+        ['⇧S', 'Submit drafts'],
+        ['o', 'Review scope'],
+      ],
+    },
+    {
+      title: 'View',
+      rows: [
+        ['s', 'Split or unified'],
+        ['t', 'Light, dark or system'],
+        ['x', 'Fold the file'],
+        ['a', 'Fold every file'],
+        ['⌘B', 'Side bar'],
+        ['/', 'Filter files'],
+        [',', 'Settings'],
+        ['?', 'Keyboard shortcuts'],
+      ],
+    },
+  ],
+]
+
+// gestures that are not keys read as words beside the caps
+const WORDS = new Set(['click', 'right-click', 'hover'])
+
+function Keys({ spec }: { spec: string }) {
+  return (
+    <dd>
+      {spec.split('|').map((way, i) => (
+        <Fragment key={way}>
+          {i > 0 && <span aria-hidden="true">/</span>}
+          {way.split(' ').map((t) => (WORDS.has(t) ? <span key={t}>{t}</span> : <kbd key={t}>{t}</kbd>))}
+        </Fragment>
+      ))}
+    </dd>
+  )
+}
 
 /** Every key and gesture of the review, on one card. */
 export function Help({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Overlay open={open} onClose={onClose} label="Keyboard shortcuts" className="help">
-      <table>
-        <tbody>
-          <tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>next / previous file</td></tr>
-          <tr><td><kbd>n</kbd> / <kbd>p</kbd></td><td>next / previous change block</td></tr>
-          <tr><td><kbd>]</kbd> / <kbd>[</kbd></td><td>next / previous comment</td></tr>
-          <tr><td><kbd>c</kbd></td><td>comment on the current change</td></tr>
-          <tr><td><kbd>v</kbd></td><td>toggle viewed on current file</td></tr>
-          <tr><td><kbd>h</kbd></td><td>tick the hunk at the cursor viewed, go to the next change</td></tr>
-          <tr><td><kbd>x</kbd></td><td>collapse / expand current file</td></tr>
-          <tr><td><kbd>/</kbd></td><td>filter files</td></tr>
-          <tr><td><kbd>o</kbd></td><td>review scope: which folders are in the review</td></tr>
-          <tr><td><kbd>m</kbd></td><td>mark a review round (enables “since round N”)</td></tr>
-          <tr><td><kbd>S</kbd></td><td>submit review (publish all drafts)</td></tr>
-          <tr><td><kbd>s</kbd></td><td>split / unified</td></tr>
-          <tr><td><kbd>t</kbd></td><td>light / dark / follow the system</td></tr>
-          <tr><td><kbd>a</kbd></td><td>collapse / expand every file</td></tr>
-          <tr><td><kbd>,</kbd></td><td>settings</td></tr>
-          <tr><td><kbd>⇧↵</kbd> / <kbd>⌘↵</kbd></td><td>post comment</td></tr>
-          <tr><td><kbd>⌘</kbd>+click</td><td>go to definition, or references when already on it</td></tr>
-          <tr><td><kbd>⌥</kbd>+click</td><td>find references</td></tr>
-          <tr><td>right-click</td><td>definition, references, copy location</td></tr>
-          <tr><td>hover</td><td>type info</td></tr>
-          <tr><td><kbd>⌫</kbd> / <kbd>Esc</kbd></td><td>back / close Reference panel</td></tr>
-          <tr><td><kbd>⌘B</kbd></td><td>show / hide the side bar</td></tr>
-          <tr><td><kbd>⌘P</kbd></td><td>go to file</td></tr>
-          <tr><td><kbd>⌘⇧P</kbd> / <kbd>F1</kbd></td><td>command palette</td></tr>
-          <tr><td><kbd>?</kbd></td><td>this help</td></tr>
-        </tbody>
-      </table>
+      {/* the card takes focus when it opens, so the close button does not wear a ring it was never tabbed to */}
+      <div className="help-panel ov-card" tabIndex={-1}>
+        <div className="ov-head">
+          <h2 className="ov-title">Keyboard shortcuts</h2>
+          <IconButton icon={Icon.close} label="Close (Esc)" onClick={onClose} />
+        </div>
+        <div className="help-grid">
+          {COLUMNS.map((col, c) => (
+            <div key={c} className="help-col">
+              {col.map((g) => (
+                <section key={g.title} className="help-group">
+                  <h3>{g.title}</h3>
+                  <dl>
+                    {g.rows.map(([keys, label]) => (
+                      <div key={label} className="key-row">
+                        <dt>{label}</dt>
+                        <Keys spec={keys} />
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
     </Overlay>
   )
 }

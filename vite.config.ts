@@ -3,9 +3,10 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  // the renderer and its highlighter make one ~870 kB entry chunk; it is served gzipped from
-  // loopback and cached for good by its hashed name, so splitting it would buy nothing
-  build: { outDir: 'dist/client', emptyOutDir: true, chunkSizeWarningLimit: 1000 },
+  // the renderer and its highlighter make one ~870 kB entry chunk, and the icons (each carries all
+  // six of its weights) bring it to ~1 MB; it is served gzipped from loopback and cached for good
+  // by its hashed name, so splitting it would buy nothing
+  build: { outDir: 'dist/client', emptyOutDir: true, chunkSizeWarningLimit: 1100 },
   server: {
     proxy: {
       '/api': {

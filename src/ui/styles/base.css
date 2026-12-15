@@ -1,0 +1,266 @@
+/* base: tokens, themes, page defaults and the controls every area shares; .num-field sits here so input[type=number] still follows it */
+/* One declaration per token: light-dark() picks by the root's color-scheme, so
+   the dark palette lives beside its light twin instead of being repeated in a
+   media query and again under [data-theme]. The toggle now only has to switch
+   color-scheme, and the two can no longer drift apart. */
+:root {
+  color-scheme: light dark;
+  /* A neutral, slightly cool grey scale with one blue accent. The chrome
+     (rail, side bar, status strip) sits on --bg2 and is deliberately the
+     quieter surface: the diff is the work, everything around it recedes. */
+  --bg: light-dark(#ffffff, #131416);
+  --bg2: light-dark(#f6f6f7, #0d0e10);
+  --fg: light-dark(#1c1d21, #e4e5e9);
+  --dim: light-dark(#5d5f66, #9b9da5);
+  /* These two carry 11px text — section headings and +/- counts — so they are
+     picked to clear 4.5:1 on the side bar, not just on the editor background. */
+  --faint: light-dark(#6a6c73, #8b8d95);
+  /* Edges are a tint of the text colour, not a grey of their own: they stay
+     the same strength on every surface they cross and are felt more than seen. */
+  --line: light-dark(rgba(20,22,30,.09), rgba(235,238,255,.09));
+  --line-strong: light-dark(rgba(20,22,30,.16), rgba(235,238,255,.17));
+  --accent: light-dark(#0f62d6, #1f6feb);
+  /* the accent as text: the fill above is too dark to read as a label on the dark surface */
+  --accent-text: light-dark(#0f62d6, #79b0ff);
+  --list-active: color-mix(in srgb, var(--fg) 9%, transparent);
+  --accent-fg: #ffffff;
+  --add: light-dark(#1a7f37, #3fb950);
+  --del: light-dark(#c0302c, #f85149);
+  --mod: light-dark(#9a6700, #d4a72c);
+  /* light-dark() takes colours only, so the geometry is written once and the
+     colour switches. Layered: a tight one for the edge, a wide one for the lift. */
+  --shadow: 0 1px 2px light-dark(rgba(15,17,25,.05), rgba(0,0,0,.4));
+  --shadow-lg: 0 0 0 1px light-dark(rgba(15,17,25,.04), rgba(255,255,255,.06)),
+               0 4px 10px light-dark(rgba(15,17,25,.06), rgba(0,0,0,.35)),
+               0 18px 44px light-dark(rgba(15,17,25,.14), rgba(0,0,0,.55));
+  --hl: color-mix(in srgb, var(--accent) 12%, transparent);
+  /* Word-level change inside a line. Unlike the row tint this is a finished
+     colour, not a mix target, so it is built here. */
+  --diff-add-emph: color-mix(in srgb, var(--add) 26%, var(--bg));
+  --diff-del-emph: color-mix(in srgb, var(--del) 26%, var(--bg));
+  /* one curve for everything that moves in answer to the pointer */
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  /* hover and selection fills, one strength each wherever they appear */
+  --hover: color-mix(in srgb, var(--fg) 5%, transparent);
+  --sel: var(--list-active);
+  /* tinted states: a fill to sit on, and for the green one an edge to bound it */
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --add-soft: color-mix(in srgb, var(--add) 11%, transparent);
+  --add-edge: color-mix(in srgb, var(--add) 32%, transparent);
+  --del-soft: color-mix(in srgb, var(--del) 11%, transparent);
+  --mod-soft: color-mix(in srgb, var(--mod) 14%, transparent);
+  /* text that sits on one of those tints: in the light theme the plain colour
+     falls under 4.5:1 on its own tint at 11px, so it takes a deeper shade */
+  --add-ink: light-dark(#116329, var(--add));
+  --mod-ink: light-dark(#7d4e00, var(--mod));
+  --del-ink: light-dark(#a1201c, var(--del));
+  --accent-ink: light-dark(#0b55c0, var(--accent-text));
+  /* menus and popovers: an edge that holds on any surface, then the lift */
+  --shadow-pop: 0 0 0 1px light-dark(rgba(15,17,25,.06), rgba(255,255,255,.07)),
+                0 12px 32px light-dark(rgba(15,17,25,.16), rgba(0,0,0,.55));
+
+  /* One radius scale, nested: a control inside a card inside a dialog is each
+     one step rounder than what it sits in, so the corners stay concentric. */
+  --r-sm: 4px; --r: 6px; --r-lg: 8px; --r-xl: 12px; --r-full: 999px;
+  /* 4px space scale. Every padding and gap below is one of these. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+  /* Four type sizes, hung off VS Code's 13px workbench body size. */
+  --t-xs: 11px; --t-sm: 12px; --t-md: 13px; --t-lg: 15px;
+  /* three control heights: compact tools, the default, a prominent action */
+  --h-sm: 22px; --h: 26px; --h-lg: 32px;
+  /* The workbench font stack itself, per platform, rather than a webfont. */
+  --sans: system-ui, -apple-system, 'Segoe UI', 'Ubuntu', 'Droid Sans', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Droid Sans Mono', monospace;
+}
+/* An explicit choice is just a narrower color-scheme; 'system' removes the
+   attribute and the pair above answers again. */
+:root[data-theme='light'] { color-scheme: light }
+:root[data-theme='dark'] { color-scheme: dark }
+input[type=checkbox] { accent-color: var(--accent); }
+/* One switch for the whole sheet: nothing here animates to convey meaning, so
+   a reviewer who asked for less motion loses nothing by turning it all off. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+body { margin: 0; font: var(--t-md)/1.45 var(--sans); letter-spacing: -.006em; background: var(--bg); color: var(--fg);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+/* Thin scrollbars: the diff is the content, the bars are not. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 45%, transparent) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--dim) 40%, transparent); border-radius: var(--r); border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--dim) 70%, transparent); background-clip: content-box; }
+::-webkit-scrollbar-corner, ::-webkit-scrollbar-track { background: transparent; }
+.mono, kbd { font-family: var(--mono); }
+/* Every number in the chrome is one that changes while you read: line numbers,
+   +/- counts, viewed tallies, sha prefixes. Proportional digits make them
+   shuffle sideways on each poll. Lock the advance width. */
+.mono, kbd, .delta, .status-bar, .diag-count, .sidebar h3, .ref-loc { font-variant-numeric: tabular-nums; }
+.dim { color: var(--dim); }
+button { font: inherit; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg); color: var(--fg); cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: background .12s ease, border-color .12s ease, color .12s ease, transform .12s var(--ease-out); }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 5%, var(--bg)); }
+/* a press is felt as the control giving way a little, not as it sliding down the page */
+button:active:not(:disabled) { transform: scale(.97); }
+:where(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A field takes the editor's own focus: one accent line on its border, inside
+   its box, instead of a thick ring that doubles the border it already has. */
+:where(input:not([type=checkbox]), select, textarea):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+:where(input[type=checkbox]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: var(--accent); border-color: transparent; color: var(--accent-fg); font-weight: 550; }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, #fff 10%, var(--accent)); border-color: transparent; }
+button:disabled { opacity: .5; cursor: default; }
+/* a key cap: a little depth on its lower edge, so it reads as a key and not a tag */
+kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 4px; vertical-align: middle;
+  border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r-sm); font-size: var(--t-xs); line-height: 1;
+  background: var(--bg); color: var(--dim); }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.center { height: 100vh; display: grid; place-items: center; color: var(--dim); }
+.error { color: var(--del); white-space: pre-wrap; }
+
+/* a sunken track with the chosen segment raised out of it, so which one is on
+   reads from shape as well as from colour */
+.segmented { display: inline-flex; gap: 2px; height: var(--h); padding: 2px; box-sizing: border-box; border-radius: calc(var(--r) + 1px); background: var(--hover); }
+.segmented button { box-shadow: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--s2);
+  border: 0; border-radius: calc(var(--r) - 1px); background: none; color: var(--dim); font-size: var(--t-sm); }
+.segmented button:hover:not(.on):not(:disabled) { background: none; color: var(--fg); }
+.segmented button:active:not(:disabled) { transform: none; }
+.segmented button.on { background: var(--bg); color: var(--fg); font-weight: 550; box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+.segmented button:focus-visible { outline-offset: -2px; }
+
+
+button.quiet { border-color: transparent; background: none; box-shadow: none; color: var(--dim); }
+button.quiet:hover:not(:disabled) { color: var(--fg); }
+
+.linkish { box-shadow: none; border: 0; background: none; padding: 0; color: var(--accent-text); text-decoration: underline;
+  text-underline-offset: 2px; font: inherit; cursor: pointer; }
+.warn-text { color: var(--del); }
+.num-field { display: inline-flex; align-items: center; gap: var(--s2); }
+.num-field input { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.notice { position: fixed; bottom: 40px; left: 50%; z-index: 70; display: flex; align-items: center; gap: var(--s2); max-width: min(560px, 90vw);
+  padding: 8px 14px 8px 12px; border-radius: var(--r-lg); font-size: var(--t-sm); font-weight: 500; background: var(--fg); color: var(--bg);
+  box-shadow: var(--shadow-lg); animation: notice-in .16s ease-out both; }
+/* the pill is the text colour inverted, so its mark takes the other theme's shade */
+.notice svg { flex: none; }
+.notice.is-done svg { color: light-dark(#4ade80, #1a7f37); }
+.notice.is-error svg { color: light-dark(#ff8f86, #c0302c); }
+.notice.is-info svg { color: light-dark(#8fbaff, #0f62d6); }
+@keyframes notice-in { from { transform: translate(-50%, 8px); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
+
+
+/* ---- Loading and empty: the two states that were one centred sentence ---- */
+/* A skeleton shaped like what is coming, so the layout does not jump when the
+   diff lands and you already know where to look. */
+.skeleton { padding: 14px 26px 14px 16px; }
+.skel-file { margin-bottom: var(--s3); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: clip; box-shadow: var(--shadow); }
+.skel-head { display: flex; align-items: center; gap: var(--s2); height: 40px; padding: 0 var(--s3); box-sizing: border-box; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.skel-body { padding: var(--s3) 0; display: flex; flex-direction: column; gap: var(--s2); }
+.skel-row { display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s3); }
+.skel-badge { flex: none; width: 16px; height: 16px; }
+.skel-num { flex: none; width: 22px; }
+.skel-bar { height: 10px; border-radius: var(--r-sm); background: var(--line); animation: skel 1.4s ease-in-out infinite; }
+@keyframes skel { 0%, 100% { opacity: .45 } 50% { opacity: .9 } }
+
+.empty { height: 100%; display: grid; place-items: center; padding: var(--s6); }
+.empty-inner { display: flex; flex-direction: column; align-items: center; gap: var(--s2); max-width: 46ch; text-align: center; }
+.empty .logo { color: var(--dim); opacity: .7; margin-bottom: var(--s2); }
+.empty p { margin: 0; color: var(--dim); }
+.empty strong { font-size: var(--t-lg); font-weight: 600; color: var(--fg); letter-spacing: -.012em; }
+.empty .hint { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); color: var(--dim); font-size: var(--t-sm); }
+
+/* ---- Form controls: one look for every select and number field ---- */
+/* The platform's own select is a different widget on every OS and ignores the
+   theme's surface; drawn here it matches the inputs beside it in both modes.
+   The chevron is a mid grey that reads on either background. */
+select { appearance: none; font: inherit; color: var(--fg); padding: 3px 26px 3px var(--s2);
+  border: 1px solid var(--line); border-radius: var(--r); cursor: pointer;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center;
+  transition: border-color .12s ease; }
+select:hover { border-color: var(--line-strong); }
+input[type=number] { font: inherit; color: var(--fg); padding: 3px var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
+  transition: border-color .12s ease; }
+input[type=number]:hover, .file-filter:hover, .comment-box textarea:hover { border-color: var(--line-strong); }
+.file-filter, .comment-box textarea { transition: border-color .12s ease; }
+
+/* A row that acts as a button takes the same ring as a real one, drawn inside
+   so the list's clipping does not cut it. */
+:where([role=button], [tabindex='0']):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---- Shared parts: the small pieces every area uses (components/ui.tsx) ---- */
+/* tool buttons: the icon is the label, the tooltip says it in words */
+.icon-btn { box-shadow: none; display: inline-grid; place-items: center; flex: none; width: var(--h); height: var(--h); padding: 0;
+  border: 0; border-radius: var(--r); background: none; color: var(--dim); }
+.icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.icon-btn:active:not(:disabled) { transform: scale(.94); }
+.icon-btn.on { background: var(--sel); color: var(--fg); }
+.icon-btn.sm { width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-sm); }
+.icon-btn:focus-visible { outline-offset: -2px; }
+/* a borderless button that still has words: toolbars, Cancel */
+button.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--dim); }
+button.ghost:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+/* green settles something: resolving a thread, ticking a file viewed */
+button.good { color: var(--add-ink); background: var(--add-soft); border-color: var(--add-edge); box-shadow: none; font-weight: 600; }
+button.good:hover:not(:disabled) { background: color-mix(in srgb, var(--add) 17%, transparent); }
+button :where(svg) { flex: none; }
+
+/* git's letter for a file's change, tinted the way the diff tints it */
+.status-badge { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: var(--r-sm);
+  font: 700 10px/1 var(--mono); letter-spacing: 0; }
+.status-badge.s-A { color: var(--add-ink); background: var(--add-soft); }
+.status-badge.s-M { color: var(--mod-ink); background: var(--mod-soft); }
+.status-badge.s-D { color: var(--del-ink); background: var(--del-soft); }
+.status-badge.s-R { color: var(--accent-ink); background: var(--accent-soft); }
+.stat-blocks { display: inline-flex; gap: 2px; margin-left: 4px; align-self: center; }
+.stat-blocks i { width: 7px; height: 7px; border-radius: 2px; background: var(--line-strong); }
+.stat-blocks i.add { background: var(--add); }
+.stat-blocks i.del { background: var(--del); }
+.ring { flex: none; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 2; }
+.ring-track { stroke: var(--line-strong); }
+.ring-fill { stroke: var(--add); stroke-linecap: round; transition: stroke-dasharray .3s var(--ease-out); }
+.chip { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 8px; border-radius: var(--r-full); white-space: nowrap;
+  font-size: var(--t-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip-open { color: var(--accent-ink); background: var(--accent-soft); }
+.chip-draft { color: var(--mod-ink); background: var(--mod-soft); }
+.chip-resolved { color: var(--add-ink); background: var(--add-soft); }
+.count-pill { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 18px; padding: 0 6px; border: 0; border-radius: var(--r-full);
+  background: var(--accent-soft); color: var(--accent-ink); font-size: var(--t-xs); font-weight: 600; line-height: 1; box-shadow: none;
+  font-variant-numeric: tabular-nums; }
+button.count-pill:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+button.count-pill:active:not(:disabled) { transform: none; }
+.avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: #fff; font-weight: 700; line-height: 1; user-select: none; }
+/* Seti's glyph slot: hard left of the name, one fixed box wide so the names of
+   a folder's files still line up whether the monogram is "C" or "TS". */
+.ficon { display: inline-grid; place-items: center; flex: none; align-self: center; width: 16px;
+  font: 700 9px/1 var(--mono); letter-spacing: -.03em; }
+/* lines added and removed (DiffStat): one look wherever a size is quoted */
+.delta { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); white-space: nowrap; }
+.delta .add { color: var(--add); }
+.delta .del { color: var(--del); }
+.env-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+/* ---- Menus that drop from a control (review bar pickers, pickers elsewhere) ---- */
+.dropdown { position: fixed; z-index: 50; min-width: 240px; max-width: min(460px, 92vw); max-height: 70vh; overflow: auto; padding: var(--s1);
+  background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
+  animation: menu-in .12s var(--ease-out) both; }
+.dropdown:focus { outline: none; }
+.menu-label { padding: 6px 8px 2px; font-size: var(--t-xs); font-weight: 600; color: var(--faint); }
+.menu-sep { height: 1px; margin: var(--s1); background: var(--line); }
+.menu-item { box-shadow: none; display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 30px; padding: 4px 8px;
+  border: 0; border-radius: var(--r); background: none; color: var(--fg); text-align: left; }
+.menu-item:hover:not(:disabled) { background: var(--hover); }
+.menu-item:active:not(:disabled) { transform: none; }
+.menu-item.on, .menu-item.on:hover:not(:disabled) { background: var(--sel); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-icon { display: inline-grid; place-items: center; flex: none; width: 16px; color: var(--dim); }
+.menu-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.menu-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-xs); color: var(--faint); }
+.menu-check { flex: none; color: var(--accent-text); }
+.menu-sha { color: var(--dim); font-size: var(--t-sm); }
+
+/* a card the renderer could not draw: say which and why, in the warning colour */
+.file-collapsed.file-broken { justify-content: flex-start; color: var(--del); cursor: default; }

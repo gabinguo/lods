@@ -1,0 +1,223 @@
+/* overlays: the dialogs (palette, shortcuts, settings, scope), the reference panel, the symbol menu, the hover card and their motion */
+
+/* ---- Modal overlays: one <dialog> shell, one card ---- */
+/* no ring on the dialog itself: with nothing focusable inside, the browser focuses the
+   dialog and draws its own ring around the whole panel */
+.overlay { border: 0; padding: 0; background: none; color: var(--fg); max-width: none; max-height: none; outline: none; }
+/* a dim, not a blur: blurring the whole review behind a small panel is the costliest paint on the page */
+.overlay::backdrop { background: light-dark(rgba(20,22,30,.28), rgba(0,0,0,.55)); }
+.overlay:not([open]) { display: none; }
+.help, .settings, .scope { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--s4); }
+
+/* every dialog is the same card: the menus' edge and lift, one radius step above the controls in it */
+.ov-card { background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r-xl);
+  box-shadow: var(--shadow-pop); overflow: hidden; }
+.ov-card:focus { outline: none; }
+/* the title row: name, a quiet count beside it, the close button hard right */
+.ov-head { display: flex; align-items: center; gap: var(--s2); flex: none; height: 48px; box-sizing: border-box;
+  padding: 0 10px 0 18px; border-bottom: 1px solid var(--line); }
+.ov-title { margin: 0; font-size: var(--t-lg); font-weight: 600; letter-spacing: -.012em; white-space: nowrap; }
+.ov-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--t-sm); }
+.ov-head > .icon-btn { margin-left: auto; }
+.ov-foot { display: flex; align-items: center; gap: var(--s2); flex: none; padding: 10px 18px; border-top: 1px solid var(--line); background: var(--bg2); }
+.ov-foot > button { height: var(--h-lg); padding: 0 var(--s3); }
+.ov-foot > .primary { margin-left: auto; }
+
+/* ---- Keyboard shortcuts: grouped by task, two columns ---- */
+.help-panel { display: flex; flex-direction: column; width: min(640px, 92vw); max-height: calc(100vh - 2 * var(--s4)); }
+.help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; padding: 16px 18px 18px; overflow: auto; }
+.help-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.help-group h3 { margin: 0 0 4px; font-size: var(--t-xs); font-weight: 600; color: var(--faint); }
+.help-group dl { margin: 0; }
+.key-row { display: flex; align-items: center; gap: 10px; min-height: 26px; font-size: var(--t-sm); }
+.key-row dt { flex: 1; min-width: 0; line-height: 1.35; }
+.key-row dd { flex: none; display: inline-flex; align-items: center; gap: 3px; margin: 0; font-size: var(--t-xs); color: var(--faint); white-space: nowrap; }
+@media (max-width: 620px) {
+  .help-grid { grid-template-columns: 1fr; gap: 18px; }
+}
+
+/* ---- Settings: one panel, a section list on the left ---- */
+.set-panel { display: grid; grid-template-columns: 200px minmax(0, 1fr); width: min(880px, 92vw); height: min(600px, 88vh); }
+
+.set-nav { display: flex; flex-direction: column; gap: 2px; padding: var(--s3) var(--s2); min-height: 0;
+  background: var(--bg2); border-right: 1px solid var(--line); overflow: auto; }
+.set-nav-title { padding: 4px var(--s2) var(--s2); font-size: var(--t-xs); font-weight: 600; color: var(--faint); }
+/* Rows of a list, not a stack of boxed buttons: only the one that is selected is filled. */
+.set-nav button { box-shadow: none; display: flex; align-items: center; gap: var(--s2); flex: none; width: 100%; height: 30px; padding: 0 var(--s2);
+  border: 0; border-radius: var(--r); background: none; text-align: left; font-size: var(--t-md); color: var(--dim); }
+.set-nav button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.set-nav button:active:not(:disabled) { transform: none; }
+.set-nav button.on, .set-nav button.on:hover:not(:disabled) { background: var(--sel); color: var(--fg); font-weight: 500; }
+.set-nav button.on svg { color: var(--accent-text); }
+.set-nav button:focus-visible { outline-offset: -2px; }
+.set-nav-foot { margin-top: auto; padding-top: var(--s2); border-top: 1px solid var(--line); }
+.set-nav-foot button { font-size: var(--t-sm); }
+.set-nav-foot kbd { margin-left: auto; }
+
+.set-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.set-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--s4) var(--s6) var(--s6); }
+
+.settings section + section { margin-top: var(--s6); }
+.settings section h3 { margin: 0 0 var(--s1); font-size: var(--t-sm); font-weight: 600; color: var(--fg); }
+.settings section h3 code { font-family: var(--mono); font-size: var(--t-sm); }
+/* a sentence of context under a heading, here and in the scope dialog */
+.set-note { margin: 0 0 var(--s1); color: var(--dim); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; max-width: 76ch; }
+.set-note.reset-note { margin: var(--s3) 0 0; }
+
+.set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s6);
+  align-items: center; padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.settings section .set-row:first-of-type { border-top: 0; }
+.set-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.set-label > span:first-child { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-md); font-weight: 500; }
+.set-hint { color: var(--dim); font-size: var(--t-sm); line-height: 1.45; max-width: 52ch; }
+.set-control { justify-self: end; display: flex; align-items: center; gap: var(--s2); }
+/* one height down the control column, the segmented tracks' own */
+.set-control :is(select, input[type=number]) { height: var(--h); box-sizing: border-box; padding-block: 0; font-size: var(--t-sm); }
+.set-control select { max-width: 220px; min-width: 170px; }
+.set-control .num-field .dim { font-size: var(--t-sm); }
+
+/* on or off, drawn as a switch: still a checkbox underneath, so Space, the label and the ring work as before */
+.switch { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--dim); cursor: pointer; }
+.switch input { appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0; border-radius: var(--r-full);
+  background: var(--line-strong); cursor: pointer; transition: background-color .12s ease; }
+.switch input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(15,17,25,.3); transition: transform .16s var(--ease-out); }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::before { transform: translateX(12px); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 320px; }
+.chips code { font-family: var(--mono); font-size: var(--t-xs); line-height: 18px; background: var(--hover);
+  border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 6px; }
+.envs { display: flex; flex-direction: column; gap: 2px; align-items: flex-end; font-size: var(--t-sm); }
+
+@media (max-width: 560px) {
+  .set-row { grid-template-columns: 1fr; }
+  .set-control { justify-self: start; }
+  .chips { justify-content: flex-start; }
+  .envs { align-items: flex-start; }
+}
+
+/* ---- Reference panel: code that is NOT the change under review ---- */
+:root { --ref: light-dark(#1c7f9e, #56b6d4); --ref-bg: light-dark(#f6fbfc, #0a1114); }
+.ref-panel { min-width: 320px; flex: none; position: relative; display: flex; flex-direction: column;
+  border-left: 2px solid var(--ref); background: var(--ref-bg); height: 100%; }
+.ref-grip { position: absolute; left: -6px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 2; touch-action: none; }
+.ref-grip:hover { background: color-mix(in srgb, var(--ref) 35%, transparent); }
+.ref-head { display: flex; align-items: center; gap: var(--s2); flex: none; height: 40px; box-sizing: border-box;
+  padding: 0 var(--s2) 0 var(--s3); border-bottom: 1px solid var(--line); }
+.ref-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: var(--dim); }
+/* the teal is light in the dark theme, so the label on it turns dark there to stay readable */
+.ref-badge { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-sm);
+  background: var(--ref); color: light-dark(#fff, #0a1114); font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+.ref-title { flex: none; padding: var(--s2) var(--s3); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.ref-title code { font-family: var(--mono); font-weight: 600; }
+.ref-list { flex: none; list-style: none; margin: 0; padding: 0 6px 6px; max-height: 30vh; overflow: auto; border-bottom: 1px solid var(--line); }
+.ref-item { box-shadow: none; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 5px var(--s2);
+  border: 0; border-radius: var(--r); background: none; color: var(--fg); text-align: left; }
+.ref-item:hover:not(:disabled) { background: var(--hover); }
+.ref-item:active:not(:disabled) { transform: none; }
+.ref-item.active, .ref-item.active:hover:not(:disabled) { background: var(--sel); }
+.ref-item:focus-visible { outline-offset: -2px; }
+.ref-loc { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: var(--t-xs); color: var(--dim); }
+.ref-loc-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-loc .decl { flex: none; background: var(--ref); color: light-dark(#fff, #0a1114); border-radius: var(--r-sm); padding: 0 4px;
+  font-size: 10px; font-weight: 600; line-height: 16px; letter-spacing: .04em; }
+.ref-src { font-size: var(--t-sm); white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.ref-file { flex: 1; overflow: auto; }
+.ref-path { padding: 6px var(--s3); color: var(--ref); font-size: var(--t-sm); position: sticky; top: 0; z-index: 1;
+  background: var(--ref-bg); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ref-err { padding: var(--s3); color: var(--dim); }
+.ref-err pre { color: var(--fg); }
+
+/* type info under the pointer: the menus' card, at reading size */
+/* placed at the token's left edge; right and bottom bound the box so a token near the
+   window's edge narrows the card (it wraps) instead of pushing it off screen */
+.hover-card { position: fixed; z-index: 10; right: var(--s2); bottom: var(--s2); width: fit-content; height: fit-content; max-width: 560px;
+  overflow: hidden; padding: var(--s2) 10px; border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  background: var(--bg); color: var(--fg); box-shadow: var(--shadow-pop); pointer-events: none; }
+.hover-card pre { margin: 0; white-space: pre-wrap; font: var(--t-sm)/1.5 var(--mono); }
+.hover-card .dim { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--t-sm); line-height: 1.5; }
+
+/* Right-click menu on a symbol: the dropdown's look, opened at the pointer */
+/* max-content: its width must not depend on how close to the edge it opened, or the
+   measurement that pulls it back on screen comes out short */
+.symbol-menu { position: fixed; z-index: 60; width: max-content; min-width: 230px; max-width: min(360px, 92vw); padding: var(--s1);
+  background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); }
+.symbol-menu-title { padding: 6px 8px 4px; font-size: var(--t-xs); font-weight: 600; color: var(--faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the gesture that does the same thing, so the menu teaches its own shortcut */
+.menu-keys { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: var(--s4); font-size: var(--t-xs); color: var(--faint); }
+
+/* ---- Quick open / command palette: VS Code's drops from the top edge ---- */
+/* margin:0 because a <dialog> centres itself with margin:auto, which would
+   drop the panel into the middle of the window rather than under the title bar. */
+.palette { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100vh; box-sizing: border-box; display: grid; justify-items: center; align-content: start; padding-top: 8vh; }
+.pal-panel { width: min(620px, 92vw); }
+.pal-input { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--dim); }
+/* the row is the field: it is the only one in the dialog and always focused, so the caret is the ring */
+.pal-input input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--fg); font: inherit; font-size: 14px; }
+.pal-input input::placeholder { color: var(--faint); }
+.pal-tip { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); color: var(--faint); white-space: nowrap; }
+.pal-list { max-height: min(52vh, 460px); overflow: auto; padding: 6px; }
+.pal-label { padding: 8px 8px 4px; font-size: var(--t-xs); font-weight: 600; color: var(--faint); }
+.pal-row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r); cursor: pointer; white-space: nowrap; }
+.pal-icon { flex: none; width: 16px; color: var(--dim); }
+.pal-icon .ficon { display: block; width: 16px; text-align: center; font: 700 9px/1 var(--mono); letter-spacing: -.03em; }
+.pal-name { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
+.pal-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-xs); color: var(--faint); }
+.pal-keys { flex: none; display: inline-flex; gap: 3px; margin-left: auto; }
+.pal-empty { padding: 10px; color: var(--dim); font-size: var(--t-sm); }
+/* VS Code fills the highlighted row with the accent rather than a grey. */
+.pal-row.active { background: var(--accent); color: var(--accent-fg); }
+.pal-row.active :is(.pal-icon, .pal-dir) { color: inherit; }
+.pal-row.active .pal-dir { opacity: .8; }
+.pal-row.active kbd { border-color: transparent; background: rgba(255,255,255,.2); color: var(--accent-fg); }
+/* The highlighted quick-open row is filled with the accent blue, which a blue
+   TypeScript monogram disappears into. */
+.pal-row.active .ficon { color: var(--accent-fg) !important; }
+.pal-foot { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-top: 1px solid var(--line);
+  background: var(--bg2); font-size: var(--t-xs); color: var(--faint); }
+.pal-foot span:not(:last-child) { margin-right: 6px; }
+
+/* Review scope: every folder in the diff, checked in or out at once. */
+.scope-panel { display: flex; flex-direction: column; width: min(560px, 92vw); max-height: 84vh; }
+.scope-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: var(--s3) 18px var(--s4); }
+.scope-panel .set-note { margin: 0 0 var(--s3); }
+.scope-tree { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s1); }
+.scope-tree ul { list-style: none; margin: 0; padding: 0 0 0 var(--s4); }
+.scope-tree > ul { padding-left: 0; }
+.scope-row { display: flex; align-items: center; gap: 2px; min-height: 26px; }
+.scope-row label, label.scope-row { display: flex; align-items: center; gap: var(--s2); flex: 1; min-width: 0; min-height: 26px; cursor: pointer;
+  padding: 0 var(--s2) 0 var(--s1); border-radius: var(--r); }
+.scope-row label:hover, label.scope-row:hover { background: var(--hover); }
+.scope-row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
+.scope-tree input[type=checkbox] { flex: none; width: 14px; height: 14px; margin: 0; }
+.scope-tree .ficon { flex: none; width: 16px; text-align: center; font: 700 9px/1 var(--mono); letter-spacing: -.03em; }
+.scope-row .scope-count { margin-left: auto; flex: none; font-size: var(--t-xs); color: var(--faint); }
+.scope-twisty { box-shadow: none; flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--faint); display: grid; place-items: center; }
+.scope-twisty:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.scope-twisty:active:not(:disabled) { transform: none; }
+.scope-twisty:focus-visible { outline-offset: -2px; }
+.scope-file { margin-left: 22px; }
+.scope-all { font-weight: 500; }
+.hidden-by-pattern .mono { color: var(--dim); text-decoration: line-through; }
+.scope-hide { margin-top: var(--s3); }
+.scope-hide > label { display: block; margin-bottom: 6px; font-size: var(--t-sm); color: var(--dim); }
+.scope-hide-row { display: flex; gap: var(--s2); align-items: center; }
+.scope-input { flex: 1; min-width: 0; height: var(--h); box-sizing: border-box; padding: 0 var(--s2); font-size: var(--t-sm); color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); transition: border-color .12s ease; }
+.scope-input:hover { border-color: var(--line-strong); }
+.scope-input::placeholder { color: var(--faint); }
+.scope-hide-row button { flex: none; height: var(--h); padding: 0 10px; font-size: var(--t-sm); }
+.scope-hide-row button.on { background: var(--sel); box-shadow: none; }
+
+/* ---- Motion ---- */
+/* Panels opened with the pointer (settings, scope, an orphaned thread) come
+   forward over 160ms. The command palette, quick open, find and help are
+   reached from the keyboard, often many times a minute: those appear at once,
+   because an animation between a key and its result is only ever a wait. */
+:is(.settings, .scope, .orphan)[open] > * { animation: overlay-in .16s var(--ease-out) both; }
+:is(.settings, .scope, .orphan)[open]::backdrop { animation: backdrop-in .16s ease-out both; }
+@keyframes overlay-in { from { opacity: 0; transform: scale(.97) } }
+@keyframes backdrop-in { from { opacity: 0 } }
+.symbol-menu, .hover-card { animation: menu-in .1s ease-out both; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-2px) } }

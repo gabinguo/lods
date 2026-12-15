@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Comment } from '../../types'
+import { Icon } from '../icons'
+import { StatusChip } from './ui'
 
 interface Props {
   at: { x: number; y: number }
@@ -9,6 +11,9 @@ interface Props {
   onPick: (index: number) => void
   onClose: () => void
 }
+
+/** the mark each status wears wherever comments are listed: the side panel draws the same three */
+const MARK = { open: Icon.comment, draft: Icon.draft, resolved: Icon.viewed } as const
 
 /**
  * Pick a comment by what it says. Walking with the chevrons is faster once you
@@ -36,17 +41,39 @@ export function CommentMenu({ at, threads, current, onPick, onClose }: Props) {
   const x = Math.max(8, Math.min(at.x - width / 2, window.innerWidth - width - 8))
   const y = Math.max(8, Math.min(at.y, window.innerHeight - Math.min(threads.length * 30 + 40, 320)))
 
+  // the card's right edge is one of them: the overview strip past it is drawn
+  // above the file header the menu opens from, and would cover its last column
+  useLayoutEffect(() => {
+    const el = ref.current
+    const card = el?.closest('.file')?.getBoundingClientRect()
+    if (!el || !card) return
+    const r = el.getBoundingClientRect()
+    if (r.right > card.right) el.style.left = `${Math.max(8, r.left - (r.right - card.right))}px`
+  }, [x])
+
   return (
-    <div className="symbol-menu comment-menu" style={{ left: x, top: y, width }} ref={ref}>
-      <div className="symbol-menu-title">{threads.length} comments in this file</div>
-      {threads.map((c, i) => (
-        <button key={c.id} onClick={() => onPick(i)} title={c.body} aria-current={c.id === current ? 'true' : undefined}>
-          <span className="mono dim">{c.lineNumber === 0 ? 'file' : c.startLine ? `${c.startLine}–${c.lineNumber}` : c.lineNumber}</span>
-          <span className="preview">{c.body}</span>
-          {c.status === 'draft' && <span className="tag draft-tag">draft</span>}
-          {c.status === 'resolved' && <span className="tag">resolved</span>}
-        </button>
-      ))}
+    <div className="dropdown comment-menu" style={{ left: x, top: y, width }} ref={ref}>
+      <div className="menu-label">{threads.length} comments in this file</div>
+      {threads.map((c, i) => {
+        const Mark = MARK[c.status]
+        return (
+          <button
+            key={c.id}
+            type="button"
+            className={`menu-item${c.id === current ? ' on' : ''}`}
+            onClick={() => onPick(i)}
+            title={c.body}
+            aria-current={c.id === current ? 'true' : undefined}
+          >
+            <span className={`menu-icon cm-mark ${c.status}`}>
+              <Mark size={15} aria-hidden="true" />
+            </span>
+            <span className="cm-line mono">{c.lineNumber === 0 ? 'file' : c.startLine ? `${c.startLine}–${c.lineNumber}` : c.lineNumber}</span>
+            <span className="cm-preview">{c.body}</span>
+            {c.status !== 'open' && <StatusChip status={c.status} />}
+          </button>
+        )
+      })}
     </div>
   )
 }

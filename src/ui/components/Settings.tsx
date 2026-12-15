@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useState, type ComponentType } from 'react'
+import type { IconProps } from '@phosphor-icons/react'
 import type { Meta } from '../../types'
 import type { DiffStyle } from '../App'
 import { Overlay } from './Overlay'
+import { IconButton } from './ui'
+import { Icon } from '../icons'
 import { CODE_THEMES, DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } from './theme'
 
 /**
@@ -18,23 +21,25 @@ import { CODE_THEMES, DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } fro
 
 type Page = 'appearance' | 'review' | 'project'
 
-const PAGES: { id: Page; label: string }[] = [
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'review', label: 'Review' },
-  { id: 'project', label: 'Project' },
+type Glyph = ComponentType<IconProps>
+
+const PAGES: { id: Page; label: string; icon: Glyph }[] = [
+  { id: 'appearance', label: 'Appearance', icon: Icon.themeSystem },
+  { id: 'review', label: 'Review', icon: Icon.diff },
+  { id: 'project', label: 'Project', icon: Icon.project },
 ]
 
 const THEME_MODE_LABEL: Record<ThemeChoice, string> = { light: 'Light', dark: 'Dark', system: 'System' }
 
-const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'System' },
+const THEMES: { value: ThemeChoice; label: string; icon: Glyph }[] = [
+  { value: 'light', label: 'Light', icon: Icon.themeLight },
+  { value: 'dark', label: 'Dark', icon: Icon.themeDark },
+  { value: 'system', label: 'System', icon: Icon.themeSystem },
 ]
 
-const LAYOUTS: { value: DiffStyle; label: string }[] = [
-  { value: 'split', label: 'Split' },
-  { value: 'unified', label: 'Unified' },
+const LAYOUTS: { value: DiffStyle; label: string; icon: Glyph }[] = [
+  { value: 'split', label: 'Split', icon: Icon.split },
+  { value: 'unified', label: 'Unified', icon: Icon.unified },
 ]
 
 /** One editor-style theme picker, grouped by family the way VS Code's is. */
@@ -61,7 +66,7 @@ function Segmented<T extends string>({
   label,
 }: {
   value: T
-  options: { value: T; label: string }[]
+  options: { value: T; label: string; icon?: Glyph }[]
   onChange: (v: T) => void
   label: string
 }) {
@@ -69,6 +74,7 @@ function Segmented<T extends string>({
     <div className="segmented" role="group" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} className={value === o.value ? 'on' : ''} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>
+          {o.icon && <o.icon size={14} aria-hidden="true" />}
           {o.label}
         </button>
       ))}
@@ -130,11 +136,16 @@ export function Settings(p: Props) {
   const diags = p.diagnostics ?? meta.diagnostics
 
   const [page, setPage] = useState<Page>('appearance')
+  const current = PAGES.find((x) => x.id === page)!
 
   return (
     <Overlay open={p.open} onClose={p.onClose} label="Settings" className="settings">
-      <div className="set-panel">
+      {/* the card takes the focus on open, as the shortcuts card does; Tab goes on to the sections */}
+      <div className="set-panel ov-card" tabIndex={-1}>
         <nav className="set-nav" aria-label="Settings sections">
+          <div className="set-nav-title" aria-hidden="true">
+            Settings
+          </div>
           {PAGES.map((x) => (
             <button
               key={x.id}
@@ -142,18 +153,24 @@ export function Settings(p: Props) {
               aria-current={page === x.id ? 'page' : undefined}
               onClick={() => setPage(x.id)}
             >
+              <x.icon size={16} aria-hidden="true" />
               {x.label}
             </button>
           ))}
           <div className="set-nav-foot">
-            <button onClick={p.onShowKeys}>Keyboard shortcuts</button>
+            <button onClick={p.onShowKeys}>
+              <Icon.keyboard size={16} aria-hidden="true" />
+              Keyboard shortcuts
+              <kbd aria-hidden="true">?</kbd>
+            </button>
           </div>
         </nav>
 
         <div className="set-pane">
-          <button className="set-close" onClick={p.onClose} aria-label="Close settings" title="Close  ( Esc )">
-            ✕
-          </button>
+          <div className="ov-head">
+            <h2 className="ov-title">{current.label}</h2>
+            <IconButton icon={Icon.close} label="Close settings (Esc)" onClick={p.onClose} />
+          </div>
           <div className="set-scroll">
             {page === 'appearance' && (
               <>
@@ -280,7 +297,7 @@ export function Settings(p: Props) {
             {page === 'project' && (
               <section>
                 <h3>
-                  Project <span className="dim">· .lods.json</span>
+                  From <code>.lods.json</code>
                 </h3>
                 <p className="set-note">
                   Committed with the repository, so everyone reviewing it reads the same diff. Edit the file to change

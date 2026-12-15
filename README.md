@@ -66,8 +66,9 @@ each file and rebuilds a whole-file diff in the background. That is what makes
 the "N unmodified lines" separators expandable: click one to pull in the
 surrounding code without leaving the review.
 
-When you want the whole file rather than a window onto it, the **Whole file**
-button in the file header shows every line at once. **Changes only** puts it
+When you want the whole file rather than a window onto it, the whole-file
+button in the file header (**Show every line of this file**) shows every line
+at once. Pressing it again (**Show only the changes**) puts it
 back. Shift-clicking a separator also expands that one gap completely.
 
 Clicking a file header folds the file down to one line, and clicking that line
@@ -77,23 +78,25 @@ it, but opening it again to check something leaves it viewed.
 Viewed means "I have read *this*", not "I have read this file". The worktree is
 re-read while the review is open, so a file you ticked off and then edited comes
 back unticked and unfolds itself, marked **changed since viewed** — the way
-GitLab unticks a file that changed under a review. The explorer counts them
-beside the viewed tally, so a review that says `12 of 12 viewed` really means it.
+GitLab unticks a file that changed under a review. The explorer marks each one
+with an amber dot and counts them under its title, so a review that says
+`12 / 12 viewed` really means it.
 
 A long file is read in sittings, so a file with several hunks carries a
-**Mark viewed** chip under each one. A ticked hunk dims, the file header counts
-them (`3 of 7 hunks`),
+**Mark hunk viewed** chip under each one. A ticked hunk dims, the file header
+counts them with a ring (`3 of 7 hunks`),
 and ticking the last one marks the file viewed. `h` ticks the hunk the cursor
 is in and moves to the next change; with no cursor in a hunk it takes the first
-unread one on screen. The explorer and the status strip count a file read part
-of the way (`2/5`, `1 partly`). A hunk's tick is kept under the lines it
+unread one on screen. The explorer draws a file read part of the way as a ring
+that fills hunk by hunk, and the review bar's meter moves part of a file for
+it. A viewed file gets a green tick and its name steps back. A hunk's tick is kept under the lines it
 changes rather than where they sit, so when the file is edited only the hunks
 that changed come back unticked.
 
 ## Reviewing one part at a time
 
 A branch that touches the UI, the server and the tests at once is often read
-in passes. Press `o` (or the **scope** button beside the file filter) for a
+in passes. Press `o` (or the funnel button in the Files panel's title) for a
 tree of every folder in the review, with a checkbox on each: uncheck
 **Every file**, then check `src/ui`, and only the UI is left — in the diff, the
 explorer and the viewed count. A folder that turns up in the diff later stays
@@ -106,12 +109,29 @@ palette's **Mark every file shown as viewed** ticks the lot.
 ## The workbench
 
 The window is laid out the way your editor is: an activity bar on the far left
-switching the side panel between **Explorer**, **Rounds** and **Comments**, and
-a status strip along the bottom carrying the branch, the `+/−` tally, viewed
-progress, the drafts you have not submitted, and a warning if the server stops
-answering — a tab whose server was stopped should not look alive. Colours, corners and type come
-from VS Code's own Light Modern and Dark Modern themes, and the code area
-defaults to Light+ / Dark+ — pick any other syntax theme in settings (`,`).
+switching the side panel between **Explorer**, **Rounds** and **Comments**, the
+diff in the middle, and a status strip along the bottom carrying the branch, who
+last touched the line the cursor is on, the current file's viewed tick, and a
+warning if the server stops answering — a tab whose server was stopped should
+not look alive.
+
+Across the top, the **review bar** says what you are reviewing and how far
+through it you are, and it stays put when the side panel is hidden:
+
+- the base and the branch (`HEAD~2 → master + working tree`); click it to
+  review against another branch or remote,
+- the view: **All changes**, one commit, or **Since round N**, picked from a
+  menu without opening the Rounds panel,
+- the files and `+/−` in this view, a meter of how many are viewed (a file read
+  part of the way moves it part of a file; click it to go to the next file not
+  viewed), the open comments, and split / unified,
+- **Finish review**, the one primary action: a panel with your progress and what
+  is left, and the ways to end a pass — submit the drafts, mark a review round,
+  or copy the unresolved comments as a prompt for a coding agent.
+
+Colours, corners and type come from VS Code's own Light Modern and Dark Modern
+themes, icons from Phosphor, and the code area defaults to Light+ / Dark+ —
+pick any other syntax theme in settings (`,`).
 
 A strip down the right edge is the overview ruler for the file you are reading,
 as in VS Code: green and red for added and removed lines, blue for matches of
@@ -257,16 +277,17 @@ can read them one at a time, and uncommitted work is included.
 
 ## Changing what you review
 
-The base is a starting point, not a commitment: the `base` button in the sidebar
-switches between the working tree and any branch or remote without restarting
-the server.
+The base is a starting point, not a commitment: the base and branch at the left
+of the review bar (or **Base** in the Rounds panel) switch between the working
+tree and any branch or remote without restarting the server.
 
 ## Review rounds
 
 Press `m` to mark a review round. The worktree is hashed into a git tree object
 through a throwaway index, so tracked and untracked files are captured and your
-real index is untouched. The sidebar then offers `since N` views: what changed
-after round N, rather than the whole diff again. `since:1..2` compares two rounds.
+real index is untouched. The review bar's view menu and the Rounds panel then
+offer **Since round N**: what changed after round N, rather than the whole diff
+again. `since:1..2` compares two rounds.
 
 ## Comments
 
@@ -279,14 +300,16 @@ the range. Lines under an unresolved comment are tinted in the gutter.
 
 A comment is read as Markdown: code spans and fenced blocks, bold, italics,
 links and lists. Underscores are left alone, since in a review they are names.
+The comment box's **Preview** tab shows it the way the thread will.
 
 Threads fold to a single line: click the chevron to hide one you have read, or
-the line itself to bring it back. Resolving a thread folds it away
-automatically, and reopening unfolds it.
+the line itself (or Enter on it) to bring it back. Resolving a thread folds it
+away automatically, and reopening unfolds it.
 
 A comment is posted as soon as you save it (`Shift+Enter` or `⌘Enter`).
 Comments created through the API without a status are still **drafts**: dashed
-border, published together with `S` or one at a time from the thread.
+amber border, published together with `S` (or **Finish review**) or one at a time
+from the thread.
 
 ## Where a review is saved
 

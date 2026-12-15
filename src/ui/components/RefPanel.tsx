@@ -6,6 +6,8 @@ import { rowSelector } from '../diffDom'
 import { tokenAtPoint } from './tokenAtPoint'
 import type { RefTarget } from '../useSymbols'
 import { DIFF_CSS, THEME, type CodeTheme, type ThemeChoice } from './theme'
+import { IconButton } from './ui'
+import { Icon } from '../icons'
 
 interface Props {
   target: RefTarget
@@ -79,12 +81,11 @@ export function RefPanel({ target, depth, themeType, codeTheme, onBack, onClose,
   return (
     <aside className="ref-panel" style={{ width }}>
       <div className="ref-grip" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} title="Drag to resize" />
-      <header>
+      <header className="ref-head">
         <span className="ref-badge">REFERENCE</span>
-        <span className="dim">read-only · not part of this change</span>
-        <span className="spacer" />
-        {depth > 1 && <button onClick={onBack} title="Backspace">← back</button>}
-        <button onClick={onClose} title="Esc">✕</button>
+        <span className="ref-note">read-only · not part of this change</span>
+        {depth > 1 && <IconButton icon={Icon.arrowLeft} label="Back (Backspace)" onClick={onBack} />}
+        <IconButton icon={Icon.close} label="Close the Reference panel (Esc)" onClick={onClose} />
       </header>
       <div className="ref-title">
         <span className="dim">{target.mode} of</span> <code>{target.symbol}</code>
@@ -93,12 +94,16 @@ export function RefPanel({ target, depth, themeType, codeTheme, onBack, onClose,
       {target.locations.length > 1 && (
         <ul className="ref-list">
           {target.locations.map((l, i) => (
-            <li key={i} className={i === target.index ? 'active' : ''} onClick={() => onSelect(i)}>
-              <div className="ref-loc mono dim">
-                {l.path}:{l.line}
-                {l.declaration && <span className="decl">declaration</span>}
-              </div>
-              <div className="ref-src mono">{l.preview}</div>
+            <li key={i}>
+              <button type="button" className={`ref-item${i === target.index ? ' active' : ''}`} aria-current={i === target.index ? 'true' : undefined} onClick={() => onSelect(i)}>
+                <span className="ref-loc mono">
+                  <span className="ref-loc-path">
+                    {l.path}:{l.line}
+                  </span>
+                  {l.declaration && <span className="decl">declaration</span>}
+                </span>
+                <span className="ref-src mono">{l.preview}</span>
+              </button>
             </li>
           ))}
         </ul>

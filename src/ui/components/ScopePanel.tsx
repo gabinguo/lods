@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Overlay } from './Overlay'
+import { IconButton } from './ui'
 import { FileIcon } from '../fileIcon'
+import { Icon } from '../icons'
 import { EMPTY_SCOPE, TEST_GLOBS, globRe, ruled, scoper, toggle, type Scope } from '../scope'
 
 interface Dir {
@@ -64,14 +66,12 @@ function Folder({ dir, rules, hidden, shut, onShut, onSet }: RowProps) {
     <li>
       <div className="scope-row">
         <button className="scope-twisty" onClick={() => onShut(d.path)} aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}>
-          <svg className={`chev ${open ? '' : 'shut'}`} width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6 4l4 4-4 4" />
-          </svg>
+          {open ? <Icon.caretDown size={12} aria-hidden="true" /> : <Icon.caretRight size={12} aria-hidden="true" />}
         </button>
         <label>
           <Check state={on === files.length ? 'on' : on === 0 ? 'off' : 'some'} onChange={(v) => onSet(d.path, v)} label={d.path} />
           <span className="mono">{name}</span>
-          <span className="dim">{on === files.length ? files.length : `${on}/${files.length}`}</span>
+          <span className="scope-count mono">{on === files.length ? files.length : `${on}/${files.length}`}</span>
         </label>
       </div>
       {open && <Children dir={d} rules={rules} hidden={hidden} shut={shut} onShut={onShut} onSet={onSet} />}
@@ -121,60 +121,67 @@ function Body({ paths, scope, onScope, onClose }: { paths: string[]; scope: Scop
   const testsHidden = TEST_GLOBS.every((g) => scope.hide.includes(g))
 
   return (
-    <div className="scope-panel">
-      <div className="scope-head">
-        <strong>Review scope</strong>
-        <span className="dim">
+    // the card takes the focus on open, as the shortcuts card does; Tab goes on to the close button and the tree
+    <div className="scope-panel ov-card" tabIndex={-1}>
+      <div className="ov-head">
+        <h2 className="ov-title">Review scope</h2>
+        <span className="ov-sub">
           {count} of {paths.length} files in the review
         </span>
-        <button className="mini" onClick={onClose}>Done</button>
+        <IconButton icon={Icon.close} label="Close (Esc)" onClick={onClose} />
       </div>
-      <p className="set-note">Check the folders you are reviewing now. The rest leave the diff, the explorer and the viewed count until you check them back.</p>
-      <div className="scope-tree">
-        <label className="scope-row scope-all">
-          <Check state={all} onChange={(v) => onScope({ ...scope, rules: toggle(scope.rules, '', v) })} label="Every file" />
-          <span>Every file</span>
-        </label>
-        <Children
-          dir={root}
-          rules={scope.rules}
-          hidden={hidden}
-          shut={shut}
-          onShut={(path) =>
-            setShut((prev) => {
-              const next = new Set(prev)
-              next.has(path) ? next.delete(path) : next.add(path)
-              return next
-            })
-          }
-          onSet={(path, on) => onScope({ ...scope, rules: toggle(scope.rules, path, on) })}
-        />
-      </div>
-      <div className="scope-hide">
-        <label htmlFor="scope-hide">Also hide paths matching</label>
-        <div className="filter-row">
-          <input
-            id="scope-hide"
-            className="file-filter"
-            placeholder="*.test.*, __tests__, docs/**"
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              onScope({ ...scope, hide: e.target.value.split(/[,\s]+/).filter(Boolean) })
-            }}
+      <div className="scope-body">
+        <p className="set-note">Check the folders you are reviewing now. The rest leave the diff, the explorer and the viewed count until you check them back.</p>
+        <div className="scope-tree">
+          <label className="scope-row scope-all">
+            <Check state={all} onChange={(v) => onScope({ ...scope, rules: toggle(scope.rules, '', v) })} label="Every file" />
+            <span>Every file</span>
+          </label>
+          <Children
+            dir={root}
+            rules={scope.rules}
+            hidden={hidden}
+            shut={shut}
+            onShut={(path) =>
+              setShut((prev) => {
+                const next = new Set(prev)
+                next.has(path) ? next.delete(path) : next.add(path)
+                return next
+              })
+            }
+            onSet={(path, on) => onScope({ ...scope, rules: toggle(scope.rules, path, on) })}
           />
-          <button
-            className="mini"
-            aria-pressed={testsHidden}
-            onClick={() => setHide(testsHidden ? scope.hide.filter((g) => !TEST_GLOBS.includes(g)) : [...new Set([...scope.hide, ...TEST_GLOBS])])}
-            title={TEST_GLOBS.join('  ')}
-          >
-            {testsHidden ? 'show tests' : 'hide tests'}
-          </button>
+        </div>
+        <div className="scope-hide">
+          <label htmlFor="scope-hide">Also hide paths matching</label>
+          <div className="scope-hide-row">
+            <input
+              id="scope-hide"
+              className="scope-input mono"
+              placeholder="*.test.*, __tests__, docs/**"
+              spellCheck={false}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                onScope({ ...scope, hide: e.target.value.split(/[,\s]+/).filter(Boolean) })
+              }}
+            />
+            <button
+              className={testsHidden ? 'on' : ''}
+              aria-pressed={testsHidden}
+              onClick={() => setHide(testsHidden ? scope.hide.filter((g) => !TEST_GLOBS.includes(g)) : [...new Set([...scope.hide, ...TEST_GLOBS])])}
+              title={TEST_GLOBS.join('  ')}
+            >
+              {testsHidden ? 'Show tests' : 'Hide tests'}
+            </button>
+          </div>
         </div>
       </div>
-      <div className="scope-foot">
+      <div className="ov-foot">
         <button onClick={() => (onScope(EMPTY_SCOPE), setDraft(''))}>Review everything</button>
+        <button className="primary" onClick={onClose}>
+          Done
+        </button>
       </div>
     </div>
   )
