@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Comment, Meta } from '../types'
-import { api } from './api'
+import { api, diffUrl, forget } from './api'
 
 /**
  * What the server knows about the review being read: its metadata, the patch
@@ -22,7 +22,13 @@ export function useReview(commit: string, onError: (message: string) => void) {
   // which the diff renderer repaints. Keep the old value when the data is equal
   // and React skips the render entirely.
   const unchanged = <T,>(next: T) => (prev: T | null) => (JSON.stringify(prev) === JSON.stringify(next) ? (prev as T) : next)
-  const loadComments = useCallback(() => api.comments().then((c) => setComments(unchanged(c))).catch(() => {}), [])
+  // undefined is the server saying nothing changed since the last answer: keep what is here.
+  // Asked for outright (not by the poll) after a failed write, the list is fetched whole,
+  // since what is on screen may no longer be what the server last sent.
+  const loadComments = useCallback((poll?: boolean) => {
+    if (poll !== true) forget('/api/comments')
+    return api.comments().then((c) => c && setComments(unchanged(c))).catch(() => {})
+  }, [])
   // Only the very first load can fail into the error screen. Once a review is
   // on screen a dropped poll — a server restart, a sleeping laptop — must not
   // wipe it: the reviewer would lose their place and any open comment box.
@@ -33,7 +39,7 @@ export function useReview(commit: string, onError: (message: string) => void) {
         .meta()
         .then((m) => {
           everLoaded.current = true
-          setMeta(unchanged(m))
+          if (m) setMeta(unchanged(m))
           setError(null)
           setOffline(false)
         })
@@ -52,17 +58,27 @@ export function useReview(commit: string, onError: (message: string) => void) {
   // `quiet` marks a poll rather than a first look: no skeleton over a review
   // already on screen, and a dropped request is the offline strip's business
   // rather than a toast every few seconds.
+  // Only the newest ask may land. Switching views while a slow diff is on its
+  // way, or a poll that set out before the switch, must not paint the old
+  // view's patch over the new one.
+  const asked = useRef(0)
   const loadDiff = useCallback(
     (quiet = false) => {
-      if (!quiet) setLoadingDiff(true)
+      const mine = ++asked.current
+      // a first look at a view must get its patch even if this tab was last
+      // shown it a while ago: the patch on screen is another view's
+      if (!quiet) {
+        setLoadingDiff(true)
+        forget(diffUrl(commit))
+      }
       return api
         .diff(commit)
-        .then((r) => setPatch(r.patch))
+        .then((r) => r && mine === asked.current && setPatch(r.patch))
         .catch((e) => {
-          if (!quiet) onError(String(e).replace(/^Error:\s*\d*\s*/, ''))
+          if (!quiet && mine === asked.current) onError(String(e).replace(/^Error:\s*\d*\s*/, ''))
         })
         .finally(() => {
-          if (!quiet) setLoadingDiff(false)
+          if (!quiet && mine === asked.current) setLoadingDiff(false)
         })
     },
     [commit, onError],
@@ -78,15 +94,22 @@ export function useReview(commit: string, onError: (message: string) => void) {
   // moment it is looked at again — a review left open all afternoon should not
   // be running git twenty times a minute behind another window.
   useEffect(() => {
+    // one round at a time: a slow server (a huge range, a busy disk) must not
+    // collect a queue of identical polls behind the one still running
+    let busy = false
     const refresh = () => {
-      loadComments()
-      loadMeta()
-      // The worktree moves while you read it — the author pushing a fix, or you
-      // fixing a typo yourself, is the ordinary case here rather than the
-      // exception. An unchanged patch is the same string and React drops the
-      // render; a changed one repaints the files it touched and takes the tick
-      // off the ones already read.
-      loadDiff(true)
+      if (busy) return
+      busy = true
+      Promise.all([
+        loadComments(true),
+        loadMeta(),
+        // The worktree moves while you read it — the author pushing a fix, or you
+        // fixing a typo yourself, is the ordinary case here rather than the
+        // exception. An unchanged patch comes back as a bodiless 304 and nothing
+        // renders; a changed one repaints the files it touched and takes the tick
+        // off the ones already read.
+        loadDiff(true),
+      ]).finally(() => (busy = false))
     }
     // Hidden does not mean asleep: some embedders report a tab hidden for its
     // whole life, and a review that silently stops updating is worse than the

@@ -1,14 +1,16 @@
 import { extname, isAbsolute, join, normalize } from 'node:path'
 import { createServer } from 'node:net'
 import { statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { compress } from 'hono/compress'
-import { GitError, blameLine, blobContent, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
+import type { Context } from 'hono'
+import { GitError, blameLine, blobContents, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore } from './store.js'
-import { Workspace } from './lang.js'
+import { TsWorker, tsMissing } from './tsWorker.js'
 import { LspClient } from './lsp.js'
 import { loadConfig } from './config.js'
 import { JsonFile, migrateFromGitDir, stateDir, stateRoot } from './state.js'
@@ -96,24 +98,25 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   // sidebar; restarting the server to review a different range is not a workflow.
   let base = opts.base
 
-  app.get('/api/meta', (c) => {
-    let commits: ReturnType<typeof listCommits> = []
+  app.get('/api/meta', async (c) => {
     let baseError: string | null = null
-    if (base) {
-      try {
-        commits = listCommits(base)
-      } catch (e) {
-        baseError = e instanceof GitError ? e.message : String(e)
-      }
-    }
-    return c.json({
+    const [commits, refs] = await Promise.all([
+      base
+        ? listCommits(base).catch((e) => {
+            baseError = e instanceof GitError ? e.message : String(e)
+            return []
+          })
+        : [],
+      listRefs(),
+    ])
+    return answer(c, {
       repoName: repoName(),
       stale: writtenAt(SELF) !== LOADED_AT,
       branch: branch(),
       base,
       baseError,
       commits,
-      refs: listRefs(),
+      refs,
       patchsets: patchsets.forReview(review()),
       languages: [...TS_EXT, ...lspExt],
       collapseOver: config.collapseOver ?? 500,
@@ -131,7 +134,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     const { base: next } = await c.req.json<{ base: string | null }>()
     if (next) {
       try {
-        listCommits(next)
+        await listCommits(next)
       } catch (e) {
         return c.json({ error: e instanceof GitError ? e.message : String(e) }, 400)
       }
@@ -141,36 +144,53 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   })
 
   // `since:N` = what changed after review round N. `since:N..M` compares two rounds.
-  function computePatch(commit?: string): { patch: string } | { error: string } {
+  async function computePatch(commit?: string): Promise<{ patch: string } | { error: string }> {
     const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
     if (since) {
       const from = since[1] ? patchsets.get(review(), Number(since[1])) : patchsets.latest(review())
       if (!from) return { error: since[1] ? `no review round ${since[1]}` : 'no review rounds yet — press m to mark one' }
       const to = since[2] ? patchsets.get(review(), Number(since[2])) : null
       if (since[2] && !to) return { error: `no review round ${since[2]}` }
-      return { patch: treeDiff(from.tree, to?.tree, config.exclude) }
+      return { patch: await treeDiff(from.tree, to?.tree, config.exclude) }
     }
-    return { patch: commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude) }
+    return { patch: await (commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)) }
+  }
+
+  // Every open tab polls the diff, and so can several requests of one page at
+  // once: while one computation of a view is running, later asks for the same
+  // view wait for it rather than starting git again.
+  const running = new Map<string, Promise<{ patch: string } | { error: string }>>()
+  function sharedPatch(commit?: string) {
+    const key = patchKey(commit)
+    let p = running.get(key)
+    if (!p) {
+      p = computePatch(commit).finally(() => running.delete(key))
+      running.set(key, p)
+    }
+    return p
   }
 
   // The page asks for both versions of every file right after it reads the
   // diff, and each ask has to prove the file is in that diff. Checking against
   // the patch last served, rather than running the whole diff again per file,
   // is also the right answer: those are the object ids the page is holding.
-  let served: { key: string; at: number; patch: string } | null = null
+  let served: { key: string; at: number; patch: string; versions: Set<string> } | null = null
   const patchKey = (commit?: string) => `${base}\0${commit || 'all'}`
-  function currentPatch(commit?: string): string {
-    if (served && served.key === patchKey(commit) && Date.now() - served.at < 10_000) return served.patch
-    const r = computePatch(commit)
-    return 'patch' in r ? r.patch : ''
+  /** The versions of each file in the patch last served, as "path\0old\0new". */
+  async function currentVersions(commit?: string): Promise<Set<string>> {
+    if (served && served.key === patchKey(commit) && Date.now() - served.at < 10_000) return served.versions
+    const r = await sharedPatch(commit)
+    return patchVersions('patch' in r ? r.patch : '')
   }
 
-  app.get('/api/diff', (c) => {
+  app.get('/api/diff', async (c) => {
     const commit = c.req.query('commit')
-    const r = computePatch(commit)
+    const r = await sharedPatch(commit)
     if ('error' in r) return c.json(r, 404)
-    served = { key: patchKey(commit), at: Date.now(), patch: r.patch }
-    return c.json(r)
+    // an unchanged patch keeps its index: polls re-serve the same string every few seconds
+    const versions = served?.patch === r.patch ? served.versions : patchVersions(r.patch)
+    served = { key: patchKey(commit), at: Date.now(), patch: r.patch, versions }
+    return answer(c, r)
   })
 
   app.get('/api/patchsets', (c) => c.json(patchsets.forReview(review())))
@@ -178,7 +198,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   // "Mark reviewed": remember the worktree as it is now, as a new review round.
   app.post('/api/patchsets', async (c) => {
     const { label } = await c.req.json<{ label?: string }>().catch(() => ({ label: undefined }))
-    return c.json(patchsets.add(review(), worktreeTree(), label), 201)
+    return c.json(patchsets.add(review(), await worktreeTree(), label), 201)
   })
 
   app.get('/api/viewed', (c) => c.json(viewed.read()))
@@ -237,28 +257,55 @@ export function createApp(opts: { clientDir: string; base: string | null; config
    * expand context beyond the hunks. The blob ids must match the diff being
    * reviewed, which keeps arbitrary repository objects unreachable.
    */
-  app.get('/api/file-versions', (c) => {
-    const path = c.req.query('path') ?? ''
-    const oldOid = c.req.query('oldOid') ?? ''
-    const newOid = c.req.query('newOid') ?? ''
-    if (!path || !insideRepo(path)) return c.json({ error: 'bad path' }, 400)
-    const patch = currentPatch(c.req.query('commit'))
-    if (!patchHasVersion(patch, path, oldOid, newOid)) return c.json({ error: 'not part of the diff being reviewed' }, 404)
-    // A zero oid is git's /dev/null side. A non-zero oid missing from the object
-    // database is an unstaged worktree blob, whose hash git computes without
-    // storing it, so fall back to the file on disk.
-    const oldText = /^0+$/.test(oldOid) ? '' : blobContent(oldOid)
-    const newBlob = /^0+$/.test(newOid) ? '' : blobContent(newOid)
-    const newText = newBlob ?? readWorktreeFile(path)
-    if (oldText == null || newText == null) return c.json({ error: 'content unavailable' }, 404)
-    // Both sides are addressed by content hash, so this answer can never change
-    // — except for a worktree blob, whose hash git computed without storing it
-    // and whose file can be edited under us. Cache only when both sides are real.
-    if (newBlob != null) c.header('Cache-Control', 'private, max-age=31536000, immutable')
-    return c.json({ old: oldText, new: newText })
+  type Want = { path: string; oldOid: string; newOid: string }
+  /**
+   * Read both sides of each file asked for, all blobs from one git process.
+   * A zero oid is git's /dev/null side. A non-zero oid missing from the object
+   * database is an unstaged worktree blob, whose hash git computes without
+   * storing it, so the file on disk stands in. `cached` is true when every side
+   * is a real blob: addressed by content hash, that answer can never change.
+   */
+  async function readVersions(wants: Want[]) {
+    const zero = (o: string) => /^0+$/.test(o)
+    const blobs = await blobContents(wants.flatMap((w) => [w.oldOid, w.newOid]))
+    return wants.map((w) => {
+      const oldText = zero(w.oldOid) ? '' : blobs.get(w.oldOid)
+      const newBlob = zero(w.newOid) ? '' : blobs.get(w.newOid)
+      const newText = newBlob ?? readWorktreeFile(w.path)
+      if (oldText == null || newText == null) return null
+      return { old: oldText, new: newText, cached: newBlob != null }
+    })
+  }
+
+  app.get('/api/file-versions', async (c) => {
+    const w = { path: c.req.query('path') ?? '', oldOid: c.req.query('oldOid') ?? '', newOid: c.req.query('newOid') ?? '' }
+    if (!w.path || !insideRepo(w.path)) return c.json({ error: 'bad path' }, 400)
+    const versions = await currentVersions(c.req.query('commit'))
+    if (!versions.has(versionKey(w))) return c.json({ error: 'not part of the diff being reviewed' }, 404)
+    const [r] = await readVersions([w])
+    if (!r) return c.json({ error: 'content unavailable' }, 404)
+    if (r.cached) c.header('Cache-Control', 'private, max-age=31536000, immutable')
+    return c.json({ old: r.old, new: r.new })
   })
 
-  app.get('/api/comments', (c) => c.json(store.forReview(review())))
+  /**
+   * Both versions of many files in one request: the page asks for every file of
+   * the review as soon as it has the diff. Each answer lines up with the file
+   * asked for, null where that file is not in the diff or cannot be read.
+   */
+  app.post('/api/file-versions', async (c) => {
+    const b = await c.req.json<{ commit?: unknown; files?: unknown }>().catch(() => null)
+    const files = b?.files
+    const ok = Array.isArray(files) && files.every((f) => f && typeof f.path === 'string' && typeof f.oldOid === 'string' && typeof f.newOid === 'string')
+    if (!ok) return c.json({ error: 'files of { path, oldOid, newOid } required' }, 400)
+    const versions = await currentVersions(typeof b?.commit === 'string' ? b.commit : undefined)
+    const wants = (files as Want[]).map((f) => (f.path && insideRepo(f.path) && versions.has(versionKey(f)) ? f : null))
+    const read = await readVersions(wants.filter((w): w is Want => !!w))
+    let i = 0
+    return c.json({ files: wants.map((w) => (w ? read[i++] : null)) })
+  })
+
+  app.get('/api/comments', (c) => answer(c, store.forReview(review())))
 
   app.post('/api/comments', async (c) => {
     const b = await c.req.json<Partial<Comment>>()
@@ -308,22 +355,24 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     hover(p: string, l: number, c: number): unknown
     diagnostics(p: string): unknown
   }
-  let ts: Workspace | null | undefined
+  let ts: TsWorker | null | undefined
   let tsError = ''
   const lsps = new Map<string, LspClient>()
   const provider = (path: string): Provider | string => {
     const ext = extname(path)
     if (TS_EXT.includes(ext)) {
       if (ts === undefined) {
-        try {
-          const tsRoot = config.typescript?.root ? join(root, config.typescript.root) : root
-          ts = new Workspace(tsRoot, { tsconfig: config.typescript?.tsconfig, repoRoot: root })
-        } catch (e) {
+        const tsRoot = config.typescript?.root ? join(root, config.typescript.root) : root
+        const missing = tsMissing(tsRoot, config.typescript?.tsconfig)
+        if (missing) {
           ts = null
-          tsError = (e as Error).message
+          tsError = missing
+        } else {
+          ts = new TsWorker({ root: tsRoot, tsconfig: config.typescript?.tsconfig, repoRoot: root })
+          process.on('exit', () => ts?.dispose())
         }
       }
-      return ts ? ts.for(path) : tsError
+      return ts ?? tsError
     }
     for (const [name, cfg] of Object.entries(config.languages ?? {})) {
       if (!cfg.extensions.includes(ext)) continue
@@ -370,7 +419,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
    * its old side the parent; the new side of the range is the worktree, its old
    * side the base. A review round is a tree, not a commit, so its old side has no blame.
    */
-  app.get('/api/blame', (c) => {
+  app.get('/api/blame', async (c) => {
     const path = c.req.query('path') ?? ''
     const line = Number(c.req.query('line'))
     const side = c.req.query('side')
@@ -386,7 +435,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       rev = old ? `${commit}^` : commit
     } else if (base?.includes('..')) {
       try {
-        const { from, to } = rangeEnds(base)
+        const { from, to } = await rangeEnds(base)
         rev = old ? from : to
       } catch {
         return c.json(null)
@@ -395,13 +444,13 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       if (!old) rev = null
       else {
         try {
-          rev = rangeFrom(base)
+          rev = await rangeFrom(base)
         } catch {
           return c.json(null)
         }
       }
     }
-    return c.json(blameLine(path, line, rev))
+    return c.json(await blameLine(path, line, rev))
   })
 
   app.get('/api/file', (c) => {
@@ -461,15 +510,34 @@ function describeEnv(l: { settings?: unknown }): string {
   return py ?? ''
 }
 
-/** True when the patch really contains this path at these blob ids. */
-function patchHasVersion(patch: string, path: string, oldOid: string, newOid: string): boolean {
+const versionKey = (w: { path: string; oldOid: string; newOid: string }) => `${w.path}\0${w.oldOid}\0${w.newOid}`
+
+/** Every path the patch really contains, at its blob ids, keyed as versionKey has them. */
+function patchVersions(patch: string): Set<string> {
+  const out = new Set<string>()
   for (const chunk of patch.split(/^(?=diff --git )/m)) {
     const name = /^\+\+\+ [ab]\/([^\t\r\n]+)/m.exec(chunk)
-    if (!name || name[1].trim() !== path) continue
     const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/m.exec(chunk)
-    if (index && index[1] === oldOid && index[2] === newOid) return true
+    if (name && index) out.add(versionKey({ path: name[1].trim(), oldOid: index[1], newOid: index[2] }))
   }
-  return false
+  return out
+}
+
+/**
+ * JSON with a version tag. The page polls the diff, the metadata and the
+ * comments every few seconds and almost every answer is the one it already
+ * holds: a page that sends the tag back gets a bodiless 304 instead of the
+ * whole patch again, and skips parsing it.
+ */
+function answer(c: Context, value: unknown) {
+  const body = JSON.stringify(value)
+  const tag = `"${createHash('sha1').update(body).digest('base64url')}"`
+  c.header('ETag', tag)
+  c.header('Cache-Control', 'no-cache')
+  // compared weakly: compression marks the tag weak (W/"…") on its way out
+  const held = (c.req.header('If-None-Match') ?? '').split(',').map((t) => t.trim().replace(/^W\//, ''))
+  if (held.includes(tag)) return c.body(null, 304)
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=UTF-8' })
 }
 
 /** Keep absolute host paths out of anything a client can read. */

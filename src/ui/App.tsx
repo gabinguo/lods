@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { parsePatchFiles, type FileDiffMetadata } from '@pierre/diffs'
 import { Virtualizer } from '@pierre/diffs/react'
 import type { Comment } from '../types'
@@ -38,6 +38,9 @@ import { DEFAULT_CODE_THEME, type CodeTheme, type ThemeChoice } from './componen
 export type DiffStyle = 'split' | 'unified'
 
 const NO_COMMENTS: Comment[] = []
+
+/** The per-file handlers a card is given, one set per path for the life of the page. */
+type CardActions = Pick<ComponentProps<typeof FileCard>, 'onExpand' | 'onToggleViewed' | 'onToggleHunk' | 'onGoComment' | 'onAdd' | 'onUpdate' | 'onReply' | 'onDelete'>
 const NO_HUNKS: readonly string[] = []
 
 /**
@@ -162,9 +165,20 @@ export function App() {
   const visible = useMemo(() => comments.filter((c) => c.commit === commit), [comments, commit])
   // one stable array per file: a fresh one on every render (a hover card showing
   // is enough) makes the renderer rebuild every row, and drops the text selection with them
+  // and the same array again for a file whose comments did not change when
+  // another file's did, or that one comment re-renders every file that has any
+  const lastByFile = useRef(new Map<string, Comment[]>())
   const commentsByFile = useMemo(() => {
     const by = new Map<string, Comment[]>()
-    for (const c of visible) by.set(c.filePath, [...(by.get(c.filePath) ?? []), c])
+    for (const c of visible) {
+      const list = by.get(c.filePath)
+      list ? list.push(c) : by.set(c.filePath, [c])
+    }
+    for (const [path, list] of by) {
+      const was = lastByFile.current.get(path)
+      if (was && was.length === list.length && was.every((c, i) => c === list[i])) by.set(path, was)
+    }
+    lastByFile.current = by
     return by
   }, [visible])
   // Drafts anywhere, not only in this view: a draft you cannot see is a draft you lose.
@@ -543,6 +557,30 @@ export function App() {
   const upsertList = (c: Comment) =>
     setComments((prev) => (prev.some((x) => x.id === c.id) ? prev.map((x) => (x.id === c.id ? c : x)) : [...prev, c]))
 
+  // What each card calls, read when it is called. Cards are memoised, and a
+  // fresh closure per card per render made every card in the review render
+  // again on each cursor move, each scroll past a file and each poll.
+  const latest = useRef({ toggleExpanded, toggleViewed, toggleHunk, jumpComment, commit, upsert, failed })
+  latest.current = { toggleExpanded, toggleViewed, toggleHunk, jumpComment, commit, upsert, failed }
+  const cardActions = useRef(new Map<string, CardActions>())
+  const actionsFor = (path: string): CardActions => {
+    let a = cardActions.current.get(path)
+    if (a) return a
+    const l = () => latest.current
+    a = {
+      onExpand: () => l().toggleExpanded(path),
+      onToggleViewed: () => l().toggleViewed(path),
+      onToggleHunk: (key) => l().toggleHunk(path, key),
+      onGoComment: (id) => l().jumpComment(1, id),
+      onAdd: (c) => api.addComment({ ...c, commit: l().commit }).then(l().upsert).catch(l().failed('save that comment')),
+      onUpdate: (id, fields) => api.updateComment(id, fields).then(l().upsert).catch(l().failed('update that comment')),
+      onReply: (id, body) => api.reply(id, body).then(l().upsert).catch(l().failed('post that reply')),
+      onDelete: (id) => api.deleteComment(id).then(() => setComments((p) => p.filter((c) => c.id !== id))).catch(l().failed('delete that comment')),
+    }
+    cardActions.current.set(path, a)
+    return a
+  }
+
   if (error) return <div className="center error">{error}</div>
   if (!meta) return <DiffSkeleton />
 
@@ -664,21 +702,14 @@ export function App() {
                 changedSinceViewed={changedSinceViewed.has(f.name)}
                 collapsed={collapsed.has(f.name)}
                 changedLines={changedLines(f)}
-                onExpand={() => toggleExpanded(f.name)}
-                onToggleViewed={() => toggleViewed(f.name)}
+                {...actionsFor(f.name)}
                 hunksViewed={hunksViewed[f.name] ?? NO_HUNKS}
-                onToggleHunk={(key) => toggleHunk(f.name, key)}
                 comments={commentsByFile.get(f.name) ?? NO_COMMENTS}
                 commentAt={commentAt?.at.path === f.name ? commentAt : null}
                 reveal={revealFile?.path === f.name ? revealFile : null}
                 // Only the file holding it hears about it: handing every card a
                 // new prop on each jump repaints the whole review.
                 currentComment={revealFile?.path === f.name ? lastComment : null}
-                onGoComment={(id) => jumpComment(1, id)}
-                onAdd={(c) => api.addComment({ ...c, commit }).then(upsert).catch(failed('save that comment'))}
-                onUpdate={(id, fields) => api.updateComment(id, fields).then(upsert).catch(failed('update that comment'))}
-                onReply={(id, body) => api.reply(id, body).then(upsert).catch(failed('post that reply'))}
-                onDelete={(id) => api.deleteComment(id).then(() => setComments((p) => p.filter((c) => c.id !== id))).catch(failed('delete that comment'))}
                 onCursor={moveCursor}
                 onTokenClick={sym.tokenClick}
                 onTokenEnter={sym.tokenEnter}

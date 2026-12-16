@@ -1,6 +1,7 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import type { Blame, Commit } from './types.js'
 
@@ -23,10 +24,41 @@ function git(args: string[]): string {
     // quotePath off: git otherwise prints a non-ASCII path as "caf\303\251.txt", which matches no file on disk
     return execFileSync('git', ['-c', 'core.quotePath=false', ...args], { encoding: 'utf-8', stdio: 'pipe', maxBuffer: MAX })
   } catch (e) {
-    const err = e as { stderr?: Buffer | string; message?: string }
-    const detail = String(err.stderr ?? err.message ?? '').trim().split('\n')[0]
-    throw new GitError(detail || `git ${args[0]} failed`, args)
+    throw gitError(e, args)
   }
+}
+
+function gitError(e: unknown, args: string[]): GitError {
+  const err = e as { stderr?: Buffer | string; message?: string }
+  const detail = String(err.stderr ?? err.message ?? '').trim().split('\n')[0]
+  return new GitError(detail || `git ${args[0]} failed`, args)
+}
+
+/**
+ * The same, without holding the server's one thread while git runs: a diff of
+ * a large range takes a good part of a second, and every request that arrives
+ * meanwhile (a hover, a comment save, the next file's contents) used to queue
+ * behind it.
+ */
+function gitAsync(args: string[], opts: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): Promise<string> {
+  return new Promise((done, fail) => {
+    execFile('git', ['-c', 'core.quotePath=false', ...args], { encoding: 'utf-8', maxBuffer: MAX, ...opts }, (e, stdout, stderr) =>
+      e ? fail(gitError({ stderr: stderr || undefined, message: e.message }, args)) : done(stdout),
+    )
+  })
+}
+
+/**
+ * Facts about the repository that cannot change under a running process, asked
+ * of git once per working directory rather than once per use: each ask is a
+ * process spawn, and some ran several times per request.
+ */
+const once = new Map<string, string>()
+const fixed = (key: string, args: string[]) => () => {
+  const k = `${process.cwd()}\0${key}`
+  let v = once.get(k)
+  if (v === undefined) once.set(k, (v = git(args).trim()))
+  return v
 }
 
 /** Paths excluded from review (lockfiles, generated output) as git pathspecs. */
@@ -43,23 +75,31 @@ export function isGitRepo(): boolean {
   }
 }
 
-export const repoRoot = () => git(['rev-parse', '--show-toplevel']).trim()
-export const gitDir = () => git(['rev-parse', '--absolute-git-dir']).trim()
+export const repoRoot = fixed('root', ['rev-parse', '--show-toplevel'])
+export const gitDir = fixed('dir', ['rev-parse', '--absolute-git-dir'])
 /** the main repository's git dir, the same for every worktree of it */
-export const commonDir = () => git(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim()
+export const commonDir = fixed('common', ['rev-parse', '--path-format=absolute', '--git-common-dir'])
 export const repoName = () => basename(repoRoot())
+/**
+ * The branch checked out now. Asked on every request, since a checkout happens
+ * under a running server, so it reads HEAD from disk rather than spawning git:
+ * "ref: refs/heads/x" is branch x, a bare id is a detached HEAD.
+ */
 export function branch(): string {
   try {
-    return git(['rev-parse', '--abbrev-ref', 'HEAD']).trim()
+    const head = readFileSync(join(gitDir(), 'HEAD'), 'utf-8').trim()
+    const ref = /^ref: (.+)$/.exec(head)?.[1]
+    if (!ref) return 'HEAD'
+    return ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref
   } catch {
     return ''
   }
 }
 
 /** Commits in base..HEAD (or A..B when base already contains '..'), newest first. */
-export function listCommits(base: string): Commit[] {
+export async function listCommits(base: string): Promise<Commit[]> {
   const range = base.includes('..') ? base : `${base}..HEAD`
-  const out = git(['log', '--format=%H%x00%h%x00%an%x00%at%x00%s', '--end-of-options', range]).trim()
+  const out = (await gitAsync(['log', '--format=%H%x00%h%x00%an%x00%at%x00%s', '--end-of-options', range])).trim()
   if (!out) return []
   return out.split('\n').map((l) => {
     const [sha, short, author, date, subject] = l.split('\0')
@@ -68,15 +108,15 @@ export function listCommits(base: string): Commit[] {
 }
 
 /** Diff for one commit. */
-export function commitDiff(sha: string, exclude?: string[]): string {
+export function commitDiff(sha: string, exclude?: string[]): Promise<string> {
   const paths = excludeArgs(exclude)
   // revisions come from the request: --end-of-options keeps "--output=…" a revision, not a flag
   // -m --first-parent: a merge otherwise prints a combined diff, which is empty when it merged cleanly
-  return git(['show', '--format=', '-p', '-m', '--first-parent', ...DIFF_FLAGS, '--end-of-options', sha, ...(paths.length ? ['--', ...paths] : [])])
+  return gitAsync(['show', '--format=', '-p', '-m', '--first-parent', ...DIFF_FLAGS, '--end-of-options', sha, ...(paths.length ? ['--', ...paths] : [])])
 }
 
 /** The old side of the range diff: where the branch left base, or HEAD without one. */
-export const rangeFrom = (base: string | null) => (base ? git(['merge-base', '--end-of-options', base, 'HEAD']).trim() : 'HEAD')
+export const rangeFrom = async (base: string | null) => (base ? (await gitAsync(['merge-base', '--end-of-options', base, 'HEAD'])).trim() : 'HEAD')
 
 /**
  * Whole-range diff. With a base: base -> worktree (merge-base when base is a
@@ -88,22 +128,24 @@ export const rangeFrom = (base: string | null) => (base ? git(['merge-base', '--
  * merge-base rule a single base follows, so work that landed on A since does
  * not read as B undoing it. An empty end is HEAD, as git has it.
  */
-export function rangeEnds(range: string): { from: string; to: string } {
+export async function rangeEnds(range: string): Promise<{ from: string; to: string }> {
   const [a, b] = range.split(/\.{2,3}/)
   const to = b || 'HEAD'
-  return { from: git(['merge-base', '--end-of-options', a || 'HEAD', to]).trim(), to }
+  return { from: (await gitAsync(['merge-base', '--end-of-options', a || 'HEAD', to])).trim(), to }
 }
 
-export function rangeDiff(base: string | null, exclude?: string[]): string {
+export async function rangeDiff(base: string | null, exclude?: string[]): Promise<string> {
   const paths = excludeArgs(exclude)
   const sep = paths.length ? ['--', ...paths] : []
   if (base && base.includes('..')) {
-    const { from, to } = rangeEnds(base)
-    return git(['diff', ...DIFF_FLAGS, '--end-of-options', from, to, ...sep])
+    const { from, to } = await rangeEnds(base)
+    return gitAsync(['diff', ...DIFF_FLAGS, '--end-of-options', from, to, ...sep])
   }
-  const from = rangeFrom(base)
-  const patch = git(['diff', ...DIFF_FLAGS, '--end-of-options', from, ...sep])
-  const untracked = untrackedDiff(exclude)
+  // the untracked files do not depend on where the range starts: ask for both at once
+  const [patch, untracked] = await Promise.all([
+    rangeFrom(base).then((from) => gitAsync(['diff', ...DIFF_FLAGS, '--end-of-options', from, ...sep])),
+    untrackedDiff(exclude),
+  ])
   return untracked ? `${patch}\n${untracked}` : patch
 }
 
@@ -113,11 +155,11 @@ const OID = /^[0-9a-f]{4,64}$/
  * Who last touched one line, at a revision or (rev null) in the worktree.
  * Null when git cannot blame it: an untracked file, a line past the end.
  */
-export function blameLine(path: string, line: number, rev: string | null): Blame | null {
+export async function blameLine(path: string, line: number, rev: string | null): Promise<Blame | null> {
   // blame takes no --end-of-options on older git: refuse a revision that would read as a flag
   if (rev?.startsWith('-')) return null
   try {
-    const out = git(['-C', repoRoot(), 'blame', '--porcelain', '-L', `${line},${line}`, ...(rev ? [rev] : []), '--', path])
+    const out = await gitAsync(['-C', repoRoot(), 'blame', '--porcelain', '-L', `${line},${line}`, ...(rev ? [rev] : []), '--', path])
     const [head, ...rest] = out.split('\n')
     const sha = head.split(' ')[0]
     const field = (k: string) => rest.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? ''
@@ -128,13 +170,45 @@ export function blameLine(path: string, line: number, rev: string | null): Blame
 }
 
 /** Contents of a git blob, or null when the object is not in the database. */
-export function blobContent(oid: string): string | null {
-  if (!OID.test(oid) || /^0+$/.test(oid)) return null
-  try {
-    return git(['cat-file', 'blob', oid])
-  } catch {
-    return null
-  }
+export async function blobContent(oid: string): Promise<string | null> {
+  return (await blobContents([oid])).get(oid) ?? null
+}
+
+/**
+ * Many blobs from one git process. A review asks for both sides of every file
+ * it shows; a `git cat-file` per side was two process spawns per file, and a
+ * review of a hundred files spent seconds just starting git.
+ * The map holds the text of every blob found; an id git does not have (an
+ * unstaged worktree blob, whose id git computed without storing it) is absent.
+ */
+export function blobContents(oids: string[]): Promise<Map<string, string>> {
+  const want = [...new Set(oids.filter((o) => OID.test(o) && !/^0+$/.test(o)))]
+  const found = new Map<string, string>()
+  if (!want.length) return Promise.resolve(found)
+  return new Promise((done) => {
+    const child = spawn('git', ['cat-file', '--batch'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    const chunks: Buffer[] = []
+    child.stdout.on('data', (b: Buffer) => chunks.push(b))
+    child.on('error', () => done(found))
+    child.on('close', () => {
+      const out = Buffer.concat(chunks)
+      // each answer is "<id> <type> <size>\n<content>\n", or "<asked> missing\n"
+      let at = 0
+      for (const asked of want) {
+        const eol = out.indexOf(10, at)
+        if (eol < 0) break
+        const [, type, size] = out.toString('utf-8', at, eol).split(' ')
+        at = eol + 1
+        if (type === 'missing' || size === undefined) continue
+        const n = Number(size)
+        if (type === 'blob') found.set(asked, out.toString('utf-8', at, at + n))
+        at += n + 1
+      }
+      done(found)
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(want.join('\n') + '\n')
+  })
 }
 
 /** True when the repository tracks any file with one of these extensions. */
@@ -148,8 +222,8 @@ export function repoHasExtension(exts: string[]): boolean {
 }
 
 /** Every ref a review base could name, for the sidebar's base picker. */
-export function listRefs(): string[] {
-  const out = git(['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads', 'refs/remotes'])
+export async function listRefs(): Promise<string[]> {
+  const out = await gitAsync(['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads', 'refs/remotes'])
   return out.trim() ? out.trim().split('\n').slice(0, 50) : []
 }
 
@@ -164,35 +238,36 @@ const blobId = (buf: Buffer) => createHash('sha1').update(`blob ${buf.length}\0`
 
 const UNTRACKED_MAX = 1024 * 1024
 
-function untrackedDiff(exclude?: string[]): string {
+async function untrackedDiff(exclude?: string[]): Promise<string> {
   const root = repoRoot()
-  const files = git(['ls-files', '--others', '--exclude-standard', ...(excludeArgs(exclude).length ? ['--', ...excludeArgs(exclude)] : [])]).trim()
+  const files = (await gitAsync(['ls-files', '--others', '--exclude-standard', ...(excludeArgs(exclude).length ? ['--', ...excludeArgs(exclude)] : [])])).trim()
   if (!files) return ''
-  return files
-    .split('\n')
-    // an untracked folder without its own .gitignore drags in its dependencies: thousands of files nobody reviews
-    .filter((file) => !/(^|\/)node_modules\//.test(file))
-    .map((file) => {
-      const abs = join(root, file)
-      try {
-        const st = statSync(abs)
-        if (!st.isFile()) return ''
-        const binary = (id: string) => [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${id}`, `Binary files /dev/null and b/${file} differ`].join('\n')
-        // a bundle or an archive this size is not read line by line, and inlining it can make the patch too big to load.
-        // Not read at all, this runs on every poll: size and mtime stand in for the content as its version.
-        if (st.size > UNTRACKED_MAX) return binary(createHash('sha1').update(`${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 12))
-        const buf = readFileSync(abs)
-        if (buf.subarray(0, 8192).includes(0)) return binary(blobId(buf))
-        const head = [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${blobId(buf)}`]
-        const lines = buf.toString('utf-8').split('\n')
-        if (lines.at(-1) === '') lines.pop()
-        return [...head, '--- /dev/null', `+++ b/${file}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')
-      } catch {
-        return ''
-      }
-    })
-    .filter(Boolean)
-    .join('\n')
+  const parts = await Promise.all(
+    files
+      .split('\n')
+      // an untracked folder without its own .gitignore drags in its dependencies: thousands of files nobody reviews
+      .filter((file) => !/(^|\/)node_modules\//.test(file))
+      .map(async (file) => {
+        const abs = join(root, file)
+        try {
+          const st = await stat(abs)
+          if (!st.isFile()) return ''
+          const binary = (id: string) => [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${id}`, `Binary files /dev/null and b/${file} differ`].join('\n')
+          // a bundle or an archive this size is not read line by line, and inlining it can make the patch too big to load.
+          // Not read at all, this runs on every poll: size and mtime stand in for the content as its version.
+          if (st.size > UNTRACKED_MAX) return binary(createHash('sha1').update(`${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 12))
+          const buf = await readFile(abs)
+          if (buf.subarray(0, 8192).includes(0)) return binary(blobId(buf))
+          const head = [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${blobId(buf)}`]
+          const lines = buf.toString('utf-8').split('\n')
+          if (lines.at(-1) === '') lines.pop()
+          return [...head, '--- /dev/null', `+++ b/${file}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')
+        } catch {
+          return ''
+        }
+      }),
+  )
+  return parts.filter(Boolean).join('\n')
 }
 
 /** Read a worktree file, refusing paths that escape the repo. Returns null when missing/binary. */
@@ -219,14 +294,15 @@ export function readWorktreeFile(path: string): string | null {
  * object without touching the real index. Cheap way to remember "what I
  * reviewed" so the next round can show only what changed since.
  */
-export function worktreeTree(): string {
+export async function worktreeTree(): Promise<string> {
   mkdirSync(join(gitDir(), 'lods'), { recursive: true })
-  const tmp = join(gitDir(), 'lods', `index-${process.pid}`)
+  // one index per call, not per process: two rounds of the diff can be read at once now
+  const tmp = join(gitDir(), 'lods', `index-${process.pid}-${++indexes}`)
   const env = { ...process.env, GIT_INDEX_FILE: tmp }
   try {
-    execFileSync('git', ['read-tree', 'HEAD'], { env, stdio: 'pipe' })
-    execFileSync('git', ['add', '-A'], { env, stdio: 'pipe', cwd: repoRoot() })
-    return execFileSync('git', ['write-tree'], { env, encoding: 'utf-8', stdio: 'pipe' }).trim()
+    await gitAsync(['read-tree', 'HEAD'], { env })
+    await gitAsync(['add', '-A'], { env, cwd: repoRoot() })
+    return (await gitAsync(['write-tree'], { env })).trim()
   } finally {
     try {
       unlinkSync(tmp)
@@ -235,9 +311,10 @@ export function worktreeTree(): string {
     }
   }
 }
+let indexes = 0
 
 /** Diff between a remembered tree and either another tree or the worktree now. */
-export function treeDiff(from: string, to?: string, exclude?: string[]): string {
+export async function treeDiff(from: string, to?: string, exclude?: string[]): Promise<string> {
   const paths = excludeArgs(exclude)
-  return git(['diff', ...DIFF_FLAGS, from, to ?? worktreeTree(), ...(paths.length ? ['--', ...paths] : [])])
+  return gitAsync(['diff', ...DIFF_FLAGS, from, to ?? (await worktreeTree()), ...(paths.length ? ['--', ...paths] : [])])
 }

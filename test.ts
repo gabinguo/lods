@@ -61,38 +61,38 @@ const { createApp } = await import('./src/server.js')
 // --- diff of the worktree, including untracked files ---
 write('a.ts', 'export const one = 2\n')
 write('new.txt', 'hello\n')
-const patch = rangeDiff(null)
+const patch = await rangeDiff(null)
 assert.match(patch, /a\.ts/, 'changed file must appear in the diff')
 assert.match(patch, /new\.txt/, 'untracked file must appear in the diff')
 // An untracked file has no id in the object database, so its patch carries one
 // we compute. It has to follow the content: anything keyed on the diff's object
 // ids — viewed progress, the whole-file cache — cannot tell two versions of an
 // untracked file apart if this is a constant.
-const untrackedIndex = () => /new\.txt\n.*\nindex \S+\.\.(\S+)/.exec(rangeDiff(null))?.[1]
-const firstId = untrackedIndex()
+const untrackedIndex = async () => /new\.txt\n.*\nindex \S+\.\.(\S+)/.exec(await rangeDiff(null))?.[1]
+const firstId = await untrackedIndex()
 assert.ok(firstId && !/^0+$/.test(firstId), 'an untracked file gets a real object id')
 write('new.txt', 'hello again\n')
-assert.notEqual(untrackedIndex(), firstId, 'editing an untracked file changes that id')
+assert.notEqual(await untrackedIndex(), firstId, 'editing an untracked file changes that id')
 write('new.txt', 'hello\n')
-assert.equal(untrackedIndex(), firstId, 'and the same content gives the same id back')
+assert.equal(await untrackedIndex(), firstId, 'and the same content gives the same id back')
 // an untracked app without its own .gitignore must not inline its dependencies or bundles
 write('app/node_modules/dep/index.js', 'module.exports = 1\n')
 write('app/bundle.js', 'x'.repeat(2 * 1024 * 1024))
-const withApp = rangeDiff(null)
+const withApp = await rangeDiff(null)
 assert.doesNotMatch(withApp, /node_modules/, 'untracked node_modules stay out of the diff')
 assert.match(withApp, /Binary files \/dev\/null and b\/app\/bundle\.js differ/, 'a huge untracked file is listed, not inlined')
 rmSync(join(repo, 'app'), { recursive: true })
 
 // --- review rounds: snapshot, then only later edits show up ---
 const before = git('status', '--short')
-const tree1 = worktreeTree()
+const tree1 = await worktreeTree()
 assert.equal(git('status', '--short'), before, 'snapshotting must not touch the real index')
 write('later.txt', 'added after the round\n')
-const since = treeDiff(tree1)
+const since = await treeDiff(tree1)
 assert.match(since, /later\.txt/, 'file added after the round must show')
 assert.doesNotMatch(since, /a\.ts/, 'file already reviewed must not show again')
-const tree2 = worktreeTree()
-assert.equal(treeDiff(tree1, tree2), since, 'round-to-round diff must match round-to-worktree here')
+const tree2 = await worktreeTree()
+assert.equal(await treeDiff(tree1, tree2), since, 'round-to-round diff must match round-to-worktree here')
 
 // --- patchsets: numbering and old-format migration ---
 const psFile = join(repo, 'ps.json')
@@ -168,9 +168,9 @@ assert.equal(readWorktreeFile('a.ts'), 'export const one = 2\n')
 
 // --- excludes keep generated files out of the review entirely ---
 write('big.lock', 'generated\n'.repeat(50))
-assert.match(rangeDiff(null), /big\.lock/, 'without an exclude the lockfile is reviewed')
-assert.doesNotMatch(rangeDiff(null, ['*.lock']), /big\.lock/, 'excluded paths must not reach the client')
-assert.match(rangeDiff(null, ['*.lock']), /a\.ts/, 'excluding one glob must not drop everything else')
+assert.match(await rangeDiff(null), /big\.lock/, 'without an exclude the lockfile is reviewed')
+assert.doesNotMatch(await rangeDiff(null, ['*.lock']), /big\.lock/, 'excluded paths must not reach the client')
+assert.match(await rangeDiff(null, ['*.lock']), /a\.ts/, 'excluding one glob must not drop everything else')
 
 // --- moved files read as renames, not as a delete plus an add ---
 // Rename detection compares content, so the fixture needs enough of it to match on.
@@ -179,12 +179,12 @@ git('add', 'lib.ts')
 git('commit', '-qm', 'lib')
 mkdirSync(join(repo, 'moved'), { recursive: true })
 git('mv', 'lib.ts', 'moved/lib.ts')
-assert.match(rangeDiff(null), /rename from lib\.ts/, 'a move must be reported as a rename, not a delete plus an add')
+assert.match(await rangeDiff(null), /rename from lib\.ts/, 'a move must be reported as a rename, not a delete plus an add')
 git('mv', 'moved/lib.ts', 'lib.ts')
 
 // --- git failures carry git's own words, for a 400 rather than a bare 500 ---
-assert.throws(() => rangeDiff('no-such-ref-at-all'), (e: unknown) => e instanceof GitError && /no-such-ref-at-all/.test((e as Error).message))
-assert.ok(listRefs().length > 0, 'the base picker needs refs to offer')
+await assert.rejects(() => rangeDiff('no-such-ref-at-all'), (e: unknown) => e instanceof GitError && /no-such-ref-at-all/.test((e as Error).message))
+assert.ok((await listRefs()).length > 0, 'the base picker needs refs to offer')
 
 // --- unknown API routes must not answer with the web page ---
 const missing = await app.request('/api/nope')
@@ -430,7 +430,7 @@ assert.deepEqual(diffStat(oneFile), { add: 5, del: 1 }, 'context lines are not c
 assert.deepEqual(totalStat([oneFile, oneFile]), { add: 10, del: 2 }, 'and a total is the sum over the files')
 
 // --- commit listing ---
-assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
+assert.equal((await listCommits('HEAD~1'))[0].subject, 'second-for-base')
 
 // --- blame of one line follows the view: worktree and base for the range, the commit and its parent for one commit ---
 {
@@ -460,7 +460,7 @@ assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
   git('commit', '-qm', 'accent')
   write('café.txt', 'deux\n')
   write('新文件.txt', 'new\n')
-  const p = rangeDiff(null)
+  const p = await rangeDiff(null)
   assert.match(p, /^\+\+\+ b\/café\.txt$/m, 'a tracked non-ASCII path is printed as it is on disk')
   assert.match(p, /^\+\+\+ b\/新文件\.txt$/m, 'and an untracked one is not dropped from the review')
   git('checkout', '--', 'café.txt')
@@ -468,7 +468,7 @@ assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
 
   // --- an untracked file too big to read line by line is listed without being read ---
   writeFileSync(join(repo, 'big.bin'), 'a'.repeat(1024 * 1024 + 1))
-  assert.match(rangeDiff(null), /Binary files \/dev\/null and b\/big\.bin differ/, 'an oversized untracked file is a binary entry')
+  assert.match(await rangeDiff(null), /Binary files \/dev\/null and b\/big\.bin differ/, 'an oversized untracked file is a binary entry')
   rmSync(join(repo, 'big.bin'))
 
   // --- an A..B base compares from where B left A, and a merge shows what it brought in ---
@@ -482,12 +482,12 @@ assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
   write('main-only.txt', 'm\n')
   git('add', 'main-only.txt')
   git('commit', '-qm', 'main moved on')
-  const ranged = rangeDiff(`${home}..side-m`)
+  const ranged = await rangeDiff(`${home}..side-m`)
   assert.match(ranged, /side-only\.txt/, 'the range shows the work on B')
   assert.doesNotMatch(ranged, /main-only\.txt/, 'and not what landed on A since, read backwards')
-  assert.equal(rangeEnds(`${home}..side-m`).from, fork, 'the old side is the merge base')
+  assert.equal((await rangeEnds(`${home}..side-m`)).from, fork, 'the old side is the merge base')
   git('merge', '-q', '--no-ff', '--no-edit', 'side-m')
-  assert.match(commitDiff(git('rev-parse', 'HEAD').trim()), /side-only\.txt/, 'a clean merge is not an empty diff')
+  assert.match(await commitDiff(git('rev-parse', 'HEAD').trim()), /side-only\.txt/, 'a clean merge is not an empty diff')
 
   // --- git's own directory is not review material ---
   assert.equal(readWorktreeFile('.git/config'), null, '.git/config is not served')
@@ -517,6 +517,34 @@ assert.equal(listCommits('HEAD~1')[0].subject, 'second-for-base')
   const ids = /diff --git a\/a\.ts b\/a\.ts\nindex ([0-9a-f]+)\.\.([0-9a-f]+)/.exec(served)!
   assert.equal((await app.request(`/api/file-versions?path=a.ts&oldOid=${ids[1]}&newOid=${ids[2]}`)).status, 200, 'a file of the served diff has its versions')
   assert.equal((await app.request(`/api/file-versions?path=a.ts&oldOid=${ids[1]}&newOid=${ids[1]}`)).status, 404, 'ids that are not in it do not')
+  const batch = await (await send('POST', '/api/file-versions', JSON.stringify({
+    files: [
+      { path: 'a.ts', oldOid: ids[1], newOid: ids[2] },
+      { path: 'a.ts', oldOid: ids[1], newOid: ids[1] },
+      { path: '../escape', oldOid: ids[1], newOid: ids[2] },
+    ],
+  }))).json()
+  assert.equal(batch.files[0].new, readWorktreeFile('a.ts'), 'a batch reads each file of the served diff, a worktree side from disk')
+  assert.equal(typeof batch.files[0].old, 'string', 'and its old side from git')
+  assert.deepEqual(batch.files.slice(1), [null, null], 'and answers null for what the diff does not hold')
+  assert.equal((await send('POST', '/api/file-versions', '{"files": "nope"}')).status, 400, 'a malformed batch is refused')
+
+  // --- TypeScript answers from its own thread, and the server answers meanwhile ---
+  write('tsconfig.json', '{ "include": ["*.ts"] }')
+  const tsApp = createApp({ clientDir: repo, base: null })
+  const hovering = tsApp.request('/api/lang/hover?path=a.ts&line=1&col=13')
+  assert.equal((await tsApp.request('/api/comments')).status, 200, 'other requests are answered while the program builds')
+  const hovered = await (await hovering).json()
+  assert.match(hovered?.text ?? '', /const one/, 'a hover is answered by the TypeScript worker')
+
+  // --- a poll that changed nothing is answered without a body ---
+  const first = await app.request('/api/diff')
+  const tag = first.headers.get('ETag')!
+  assert.ok(tag, 'the diff carries a version tag')
+  assert.equal((await app.request('/api/diff', { headers: { 'If-None-Match': tag } })).status, 304, 'the same diff asked again with its tag is a 304')
+  assert.equal((await app.request('/api/diff', { headers: { 'If-None-Match': `W/${tag}` } })).status, 304, 'and so is the tag as compression weakened it')
+  write('a.ts', `export const one = ${Date.now() + 1}\n`)
+  assert.equal((await app.request('/api/diff', { headers: { 'If-None-Match': tag } })).status, 200, 'a changed diff is sent in full')
 
   // --- a language server that died is started again by the next request ---
   const fake = join(stateHome, 'fake-lsp.cjs')

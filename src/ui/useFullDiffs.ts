@@ -1,7 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { hydratePartialDiff, type FileDiffMetadata } from '@pierre/diffs'
-import { api } from './api'
+import { api, type Versions } from './api'
 import { fileKey } from './viewed'
+
+const BATCH = 24
+const LANES = 3
+
+/**
+ * Both sides of a batch of files. A server older than this page has no batch
+ * endpoint: ask it one file at a time, as it expects.
+ */
+async function fetchVersions(batch: FileDiffMetadata[], commit: string): Promise<Versions[]> {
+  const wants = batch.map((f) => ({ path: f.name, oldOid: f.prevObjectId!, newOid: f.newObjectId! }))
+  try {
+    return await api.fileVersionsMany(wants, commit)
+  } catch {
+    return Promise.all(wants.map((w) => api.fileVersions(w.path, w.oldOid, w.newOid, commit).catch(() => null)))
+  }
+}
 
 /**
  * A patch only carries the changed hunks, so there is nothing above or below to
@@ -25,10 +41,8 @@ export function useFullDiffs(patch: string, files: FileDiffMetadata[], commit: s
 
     const load = async () => {
       const next = new Map<string, FileDiffMetadata>()
-      // Sequential on purpose: a big review would otherwise open a request per
-      // file at once, and the reviewer only reads one file at a time anyway.
+      const todo: FileDiffMetadata[] = []
       for (const file of files) {
-        if (!alive) return
         // A zero oid is git's /dev/null side: an added or deleted file has only
         // one version, so there is no whole-file diff to rebuild. Asking anyway
         // costs a round trip per such file and throws inside hydratePartialDiff.
@@ -37,21 +51,43 @@ export function useFullDiffs(patch: string, files: FileDiffMetadata[], commit: s
         // Keyed on the version, so this hit means the same file with the same
         // two sides: nothing to fetch, and nothing about its card to rebuild.
         const done = built.current.get(fileKey(file))
-        if (done) {
-          next.set(fileKey(file), done)
-          continue
-        }
-        try {
-          const { old: oldText, new: newText } = await api.fileVersions(file.name, file.prevObjectId, file.newObjectId, commit)
-          const hydrated = hydratePartialDiff('merge', file, {
-            oldFile: { name: file.prevName ?? file.name, contents: oldText },
-            newFile: { name: file.name, contents: newText },
-          })
-          next.set(fileKey(file), hydrated)
-        } catch {
+        if (done) next.set(fileKey(file), done)
+        else todo.push(file)
+      }
+      // A batch of files per request, all blobs of a batch read by one git
+      // process, a few batches in flight: one request per file, one after the
+      // other, left a review of a hundred files hunk-only for seconds.
+      const batches: FileDiffMetadata[][] = []
+      for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH))
+      let slice = performance.now()
+      const hydrate = async (batch: FileDiffMetadata[]) => {
+        const versions = await fetchVersions(batch, commit)
+        for (let i = 0; i < batch.length; i++) {
+          if (!alive) return
+          const file = batch[i]
+          const v = versions[i]
           // A file we cannot rebuild simply stays hunk-only.
+          if (!v) continue
+          try {
+            next.set(fileKey(file), hydratePartialDiff('merge', file, {
+              oldFile: { name: file.prevName ?? file.name, contents: v.old },
+              newFile: { name: file.name, contents: v.new },
+            }))
+          } catch {
+            // as above
+          }
+          // rebuilding is work on the page's one thread: give a frame back
+          // every few milliseconds so scrolling and typing stay smooth meanwhile
+          if (performance.now() - slice > 8) {
+            await new Promise((r) => setTimeout(r))
+            slice = performance.now()
+          }
         }
       }
+      const lanes = Array.from({ length: Math.min(LANES, batches.length) }, async () => {
+        for (let b = batches.shift(); b && alive; b = batches.shift()) await hydrate(b)
+      })
+      await Promise.all(lanes)
       // Publish once, at the end. A hydrated file replaces the partial one and
       // its card is keyed on that, so every publish rebuilds a card from
       // scratch: publishing per file marched a visible rebuild down the list,

@@ -8,12 +8,36 @@ const json = async <T>(r: Response): Promise<T> => {
 const send = (method: string, url: string, body?: unknown) =>
   fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
 
+/**
+ * A GET that the page polls. The server tags each answer with a version; this
+ * sends back the tag it holds, and a 304 resolves to `undefined` — the caller
+ * keeps what it has, and a large patch is neither sent nor parsed again.
+ * The browser's own cache is bypassed, so a 304 reaches this code at all.
+ */
+const tags = new Map<string, { tag: string }>()
+const polled = async <T>(url: string): Promise<T | undefined> => {
+  const held = tags.get(url)
+  const r = await fetch(url, { cache: 'no-store', headers: held ? { 'If-None-Match': held.tag } : {} })
+  if (r.status === 304) return undefined
+  const value = await json<T>(r)
+  const tag = r.headers.get('ETag')
+  if (tag) tags.set(url, { tag })
+  else tags.delete(url)
+  return value
+}
+/** Forget the version held for a URL, so the next ask returns the value again. */
+export const forget = (url: string) => tags.delete(url)
+export const diffUrl = (commit: string) => `/api/diff?commit=${encodeURIComponent(commit)}`
+
+export type Versions = { old: string; new: string } | null
+
 const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
 
 export const api = {
-  meta: () => fetch('/api/meta').then(json<Meta>),
-  diff: (commit: string) => fetch(`/api/diff?commit=${encodeURIComponent(commit)}`).then(json<{ patch: string }>),
-  comments: () => fetch('/api/comments').then(json<Comment[]>),
+  // undefined: unchanged since the last answer
+  meta: () => polled<Meta>('/api/meta'),
+  diff: (commit: string) => polled<{ patch: string }>(diffUrl(commit)),
+  comments: () => polled<Comment[]>('/api/comments'),
   // `review` is the branch the server has checked out, not something a client
   // gets to choose; same for the fields below it.
   // posted straight away: a comment written in the UI is final, no draft round to submit
@@ -24,6 +48,9 @@ export const api = {
   deleteComment: (id: string) => send('DELETE', `/api/comments/${id}`).then(json<{ ok: true }>),
   fileVersions: (path: string, oldOid: string, newOid: string, commit: string) =>
     fetch(`/api/file-versions?${q({ path, oldOid, newOid, commit })}`).then(json<{ old: string; new: string }>),
+  /** Both versions of many files at once, in the order asked; null for one the server would not read. */
+  fileVersionsMany: (files: { path: string; oldOid: string; newOid: string }[], commit: string) =>
+    send('POST', '/api/file-versions', { files, commit }).then(json<{ files: Versions[] }>).then((r) => r.files),
   scope: () => fetch('/api/scope').then(json<Scope>),
   setScope: (s: Scope) => send('PUT', '/api/scope', s).then(json<Scope>),
   viewed: () => fetch('/api/viewed').then(json<Record<string, string[]>>),
