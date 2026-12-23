@@ -1,34 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Comment, Meta } from '../types'
-import { api, diffUrl, forget } from './api'
+import { Refused, api, diffUrl, errorText, forget, unchanged } from './api'
+import { news } from './replies'
 
 /**
  * What the server knows about the review being read: its metadata, the patch
- * of the current view and the comments, kept fresh by a poll. `onError` hears
- * about a diff the reviewer asked for and did not get; it must keep its identity.
+ * of the current view and the comments, kept fresh by a poll. `say` hears about
+ * what an agent did to the comments; it must keep its identity.
  */
-export function useReview(commit: string, onError: (message: string) => void) {
+export function useReview(commit: string, say: (message: string) => void) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const [patch, setPatch] = useState('')
+  // untracked files listed without their content, and their size in bytes
+  const [large, setLarge] = useState<Record<string, number>>({})
+  // why the diff asked for did not come, or why the one on screen stopped following the worktree
+  const [diffError, setDiffError] = useState<string | null>(null)
+  const refused = useRef(0)
+  // the view the patch on screen belongs to; empty while a new one is on its way
+  const shown = useRef('')
+  // the same, for drawing: the files on hand are another view's until this is the view asked for
+  const [patchOf, setPatchOf] = useState('')
   const [loadingDiff, setLoadingDiff] = useState(true)
   const [comments, setComments] = useState<Comment[]>([])
+  const onScreen = useRef(comments)
+  onScreen.current = comments
   const [error, setError] = useState<string | null>(null)
   // The server is a process in someone's terminal; Ctrl-C there must not leave
   // a tab that looks live. Polls stay silent about a blip, the strip says so.
   const [offline, setOffline] = useState(false)
 
-  // The poll below runs whether or not anything changed, and a fresh array from
-  // the server is always a new reference: storing it re-renders every file card,
-  // which the diff renderer repaints. Keep the old value when the data is equal
-  // and React skips the render entirely.
-  const unchanged = <T,>(next: T) => (prev: T | null) => (JSON.stringify(prev) === JSON.stringify(next) ? (prev as T) : next)
   // undefined is the server saying nothing changed since the last answer: keep what is here.
   // Asked for outright (not by the poll) after a failed write, the list is fetched whole,
   // since what is on screen may no longer be what the server last sent.
   const loadComments = useCallback((poll?: boolean) => {
     if (poll !== true) forget('/api/comments')
-    return api.comments().then((c) => c && setComments(unchanged(c))).catch(() => {})
-  }, [])
+    return api.comments().then((c) => {
+      if (!c) return
+      const heard = news(onScreen.current, c)
+      if (heard) say(heard)
+      setComments(unchanged(c))
+    }).catch(() => {})
+  }, [say])
   // Only the very first load can fail into the error screen. Once a review is
   // on screen a dropped poll — a server restart, a sleeping laptop — must not
   // wipe it: the reviewer would lose their place and any open comment box.
@@ -44,7 +56,7 @@ export function useReview(commit: string, onError: (message: string) => void) {
           setOffline(false)
         })
         .catch((e) => {
-          if (!everLoaded.current) setError(String(e))
+          if (!everLoaded.current) setError(errorText(e))
           else setOffline(true)
         }),
     [],
@@ -69,19 +81,40 @@ export function useReview(commit: string, onError: (message: string) => void) {
       // shown it a while ago: the patch on screen is another view's
       if (!quiet) {
         setLoadingDiff(true)
+        shown.current = ''
         forget(diffUrl(commit))
       }
       return api
         .diff(commit)
-        .then((r) => r && mine === asked.current && setPatch(r.patch))
+        .then((r) => {
+          if (mine !== asked.current) return
+          refused.current = 0
+          setDiffError(null)
+          if (!r) return
+          shown.current = commit
+          setPatch(r.patch)
+          setPatchOf(commit)
+          setLarge(unchanged(r.large ?? {}))
+          // a poll that overtook a slow first look brought its patch, so it ends the wait too:
+          // the look it overtook no longer can
+          setLoadingDiff(false)
+        })
         .catch((e) => {
-          if (!quiet && mine === asked.current) onError(String(e).replace(/^Error:\s*\d*\s*/, ''))
+          if (mine !== asked.current) return
+          // one refused poll can be git caught mid-write; a second is a diff that no longer updates.
+          // A poll nobody answered is the offline warning's to tell
+          if (quiet && !(e instanceof Refused && ++refused.current > 1)) return
+          // never another view's patch under this one's name
+          if (!shown.current) setPatch('')
+          setPatchOf(commit)
+          setLoadingDiff(false)
+          setDiffError(errorText(e))
         })
         .finally(() => {
           if (!quiet && mine === asked.current) setLoadingDiff(false)
         })
     },
-    [commit, onError],
+    [commit],
   )
 
   useEffect(() => {
@@ -126,5 +159,5 @@ export function useReview(commit: string, onError: (message: string) => void) {
     }
   }, [loadComments, loadMeta, loadDiff])
 
-  return { meta, patch, loadingDiff, comments, setComments, error, setError, offline, loadMeta, loadComments }
+  return { meta, patch, large, diffError, loadDiff, loadingDiff: loadingDiff || patchOf !== commit, comments, setComments, error, setError, offline, loadMeta, loadComments }
 }

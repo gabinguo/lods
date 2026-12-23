@@ -26,7 +26,7 @@ export interface Diagnostic {
 /**
  * TypeScript language service over the worktree, so the reviewer can jump to
  * definitions and see types like in an editor. Lazily built on first use.
- * ponytail: worktree only — in per-commit mode positions may drift if the file
+ * shortcut: worktree only — in per-commit mode positions may drift if the file
  * changed after that commit. Snapshot files at the commit if it bites.
  */
 export class Lang {
@@ -105,7 +105,7 @@ export class Lang {
   references(path: string, line: number, col: number): Location[] {
     const { sf, pos } = this.pos(path, line, col)
     const refs = this.service.getReferencesAtPosition(sf.fileName, pos) ?? []
-    // ponytail: hard cap; paginate if a symbol with 1k+ refs ever matters in review.
+    // shortcut: hard cap; paginate if a symbol with 1k+ refs ever matters in review.
     const defs = new Set(
       (this.service.getDefinitionAtPosition(sf.fileName, pos) ?? []).map((d) => `${d.fileName}:${d.textSpan.start}`),
     )

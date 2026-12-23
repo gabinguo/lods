@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
+import { catchScrollKey, inUse } from './pageFocus'
 
-/** Single-key shortcuts; ignored while typing in inputs. */
-export function useKeys(map: Record<string, () => unknown>) {
+/** Single-key shortcuts, and those written ⌘key; ignored while typing in inputs. */
+export function useKeys(map: Record<string, (e: KeyboardEvent) => unknown>) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
@@ -10,11 +11,18 @@ export function useKeys(map: Record<string, () => unknown>) {
       // closing a panel would also run the review's Escape and drop the
       // reference stack behind it.
       if (t.closest?.('dialog[open]')) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      const fn = map[e.key]
+      // so does an open menu or panel, wherever the focus is, except for the keys it offers itself
+      const pop = document.querySelector('.dropdown, .symbol-menu')
+      if (pop && ![...pop.querySelectorAll<HTMLElement>('[data-key]')].some((el) => el.dataset.key === e.key)) return
+      const mod = e.metaKey || e.ctrlKey
+      if (e.altKey || (mod && e.shiftKey)) return
+      if (!mod) catchScrollKey(e)
+      // the arrows belong to whatever list, tab or panel has the focus first
+      if (e.key.startsWith('Arrow') && (e.defaultPrevented || inUse(t))) return
+      const fn = map[mod ? `⌘${e.key}` : e.key]
       if (fn) {
         e.preventDefault()
-        fn()
+        fn(e)
       }
     }
     window.addEventListener('keydown', onKey)

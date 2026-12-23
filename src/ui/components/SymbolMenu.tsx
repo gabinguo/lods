@@ -6,6 +6,8 @@ interface Props {
   at: MenuAt
   onDefinition: () => void
   onReferences: () => void
+  /** comment on the line; left out where there is nothing to comment on */
+  onComment?: () => void
   onClose: () => void
 }
 
@@ -13,7 +15,7 @@ interface Props {
  * Right-click menu on a symbol. The keyboard and modifier gestures are faster
  * once you know them; this is how you find out they exist.
  */
-export function SymbolMenu({ at, onDefinition, onReferences, onClose }: Props) {
+export function SymbolMenu({ at, onDefinition, onReferences, onComment, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -67,6 +69,19 @@ export function SymbolMenu({ at, onDefinition, onReferences, onClose }: Props) {
         </span>
       </button>
       <div className="menu-sep" role="separator" />
+      {onComment && (
+        <button className="menu-item" onClick={onComment}>
+          <span className="menu-icon">
+            <Icon.comment size={15} aria-hidden="true" />
+          </span>
+          <span className="menu-text">
+            <span className="menu-title">Comment on this line</span>
+          </span>
+          <span className="menu-keys">
+            <kbd>c</kbd>
+          </span>
+        </button>
+      )}
       <button
         className="menu-item"
         onClick={() => {

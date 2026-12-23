@@ -1,57 +1,68 @@
-/* The workbench: the review bar across the top, activity bar, side bar and
-   editor across the middle, the status strip pinned under all three. */
-.shell { display: flex; flex-direction: column; height: 100vh; }
-.app { display: flex; flex: 1; min-height: 0; }
+/* The workbench: the queue of files on the left, one file on the page, and
+   the one step that moves the review on along its foot. */
+.app { display: flex; height: 100vh; }
+.stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
 
-/* ---- Review bar: what is under review, how far through, and the one primary action ---- */
-/* chrome surface like the rail beneath it, so the two read as one L-shaped
-   frame around the diff; the logo sits over the rail's column */
-.review-bar { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s2); padding-right: var(--s3); min-width: 0;
-  background: var(--bg2); border-bottom: 1px solid var(--line); white-space: nowrap; }
-.rb-logo { width: 48px; flex: none; display: grid; place-items: center; margin-right: calc(-1 * var(--s1)); }
-.rb-logo .logo { color: var(--dim); }
-.rb-repo { flex: 0 1 auto; min-width: 4ch; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-md); font-weight: 600; letter-spacing: -.01em; }
-.rb-sep { color: var(--faint); }
-.rb-compare { box-shadow: none; display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: var(--h); padding: 0 var(--s2);
-  border-color: var(--line); background: var(--bg); }
-.rb-compare:hover:not(:disabled), .rb-compare[aria-expanded="true"] { border-color: var(--line-strong); background: var(--bg); }
-.rb-compare:active:not(:disabled), .rb-view:active:not(:disabled), .rb-progress:active:not(:disabled), .rb-comments:active:not(:disabled) { transform: none; }
-.rb-base { font-size: var(--t-sm); color: var(--dim); }
-.rb-arrow, .rb-branch-icon { flex: none; color: var(--faint); }
-.rb-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); }
-.rb-worktree { font-size: var(--t-xs); color: var(--faint); }
-.rb-error { display: inline-flex; align-items: center; gap: 4px; color: var(--del); font-size: var(--t-xs); font-weight: 600; }
-.rb-view { box-shadow: none; display: inline-flex; align-items: center; gap: 6px; height: var(--h); padding: 0 var(--s2);
-  border-color: transparent; background: none; font-size: var(--t-sm); font-weight: 500; }
-.rb-view:hover:not(:disabled), .rb-view[aria-expanded="true"] { background: var(--hover); border-color: transparent; }
-.rb-view svg { color: var(--dim); }
-.rb-gap { flex: 1; min-width: var(--s2); }
-.rb-stat { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--dim); }
-.rb-stat .delta { font-size: var(--t-sm); }
-.rb-divider { flex: none; width: 1px; height: 20px; background: var(--line-strong); }
-.rb-progress, .rb-comments { box-shadow: none; display: inline-flex; align-items: center; gap: var(--s2); height: var(--h); padding: 0 var(--s2);
-  border-color: transparent; background: none; color: var(--dim); font-size: var(--t-sm); }
-.rb-progress:hover:not(:disabled), .rb-comments:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--fg); }
-.rb-progress:disabled { opacity: 1; cursor: default; }
-.rb-comments { gap: 5px; }
-.rb-progress-text { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
-.rb-progress-text b { color: var(--fg); font-weight: 600; }
-/* every file viewed: the meter is full and the words turn the green a tick is */
-.rb-progress.all .rb-progress-text { color: var(--add); font-weight: 600; }
+/* ---- Over the page: the file names itself, then what applies to every file ---- */
+.stage-head { flex: none; display: flex; align-items: center; gap: var(--s2); height: 48px; box-sizing: border-box; padding: 0 var(--s3) 0 var(--s4);
+  border-bottom: 1px solid var(--line); white-space: nowrap; }
+/* the measure the file's header lays out against: beside the Reference panel it can be a third of the window */
+.stage-file { flex: 1; min-width: 0; container-type: inline-size; }
+.stage-tools { flex: none; display: flex; align-items: center; gap: var(--s1); }
+.ask-toggle { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--s2); }
+.ask-toggle.on, .ask-toggle.on:hover:not(:disabled) { background: var(--sel); color: var(--fg); }
+.rb-finish { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: var(--s1); padding: 0 var(--s3); }
+.rb-finish.open { background: var(--sel); }
+.rb-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--r-full);
+  background: var(--mod-soft); color: var(--mod-ink); font-size: var(--t-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+.rb-menu .menu-item { min-height: 34px; }
+
 .rb-meter { position: relative; display: block; flex: none; width: 96px; height: 6px; border-radius: var(--r-full); background: var(--line); overflow: hidden; }
 .rb-meter i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); transition: transform .45s var(--ease-out); }
 /* a file read part of the way moves the meter part of a file, in a lighter green */
 .rb-meter-part { background: color-mix(in srgb, var(--add) 38%, transparent); }
 .rb-meter-done { background: var(--add); }
-.rb-layout button { gap: 5px; }
-.rb-finish { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; }
-.rb-finish.open { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
-.rb-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--r-full);
-  background: rgba(255,255,255,.24); font-size: var(--t-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* what is under review: the repository and branch over the list, the view beside its tools */
+.pick { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 28px; padding: 0 var(--s2); border-color: transparent; background: none; box-shadow: none; white-space: nowrap; }
+.pick:hover:not(:disabled), .pick[aria-expanded="true"] { background: var(--hover); }
+.pick:active:not(:disabled) { transform: none; }
+.pick-icon { flex: none; color: var(--dim); }
+.pick-repo { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; letter-spacing: -.01em; }
+.pick-branch { overflow: hidden; text-overflow: ellipsis; }
+.pick-against { overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: var(--t-sm); }
+/* the repository over what is compared with what: on one line all three were cut */
+.pick-base { gap: var(--s2); height: 40px; text-align: left; }
+.pick-names { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.35; }
+/* when they do not fit, the longer of the two gives way first */
+.pick-range { display: grid; grid-template-columns: auto minmax(0, auto) minmax(0, auto); align-items: center; gap: 5px; max-width: 100%; font-size: var(--t-sm); }
+.pick-view { height: var(--h); font-size: var(--t-sm); font-weight: 500; }
 .rb-menu .menu-item { min-height: 34px; }
+.rb-menu .menu-read { color: var(--add); }
+
+/* ---- The foot of the page ---- */
+.action-bar { flex: none; display: flex; align-items: center; gap: var(--s1); height: 52px; box-sizing: border-box; padding: 0 var(--s3) 0 10px;
+  border-top: 1px solid var(--line); background: var(--bg); color: var(--dim); white-space: nowrap; }
+.ab-hunk { padding: 0 var(--s2); font-variant-numeric: tabular-nums; }
+/* who last touched the cursor's line: the first thing to give way */
+.ab-mid { flex: 1; min-width: 0; padding: 0 var(--s2); overflow: hidden; }
+.ab-blame { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); color: var(--faint); }
+.ab-next { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-right: var(--s2); }
+.ab-next b { font-weight: 500; color: var(--fg); }
+.ab-viewed { display: inline-flex; align-items: center; gap: 6px; height: var(--h-lg); padding: 0 10px; }
+.ab-viewed svg { color: var(--add); }
+.ab-go { display: inline-flex; align-items: center; gap: var(--s2); flex: none; height: var(--h-lg); padding: 0 10px 0 var(--s3); border-radius: var(--r-lg); }
+.ab-go kbd { background: rgba(255,255,255,.16); border-color: transparent; color: inherit; }
+/* wrong rather than informational, so it takes the warning colour a failed write has */
+.ab-alert { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--s2); border-radius: var(--r-sm);
+  background: var(--del-soft); color: var(--del-ink); font-size: var(--t-sm); font-weight: 600; }
+/* a page with a panel beside it, or in a small window (usePanels): the words that only add go first */
+.stage.is-narrow :is(.ab-next, .ab-mid, .ask-word, .finish-word) { display: none; }
+.stage.is-narrow :is(.ab-go, .ab-viewed) { margin-left: auto; }
+.stage.is-narrow .ab-viewed + .ab-go { margin-left: 0; }
 
 /* the finish panel: progress, what is left, and the ways to end the pass */
-.rb-finish-panel { width: 360px; max-width: 92vw; padding: 0; overflow: hidden; border-radius: var(--r-xl); white-space: normal; }
+.rb-finish-panel { width: 360px; max-width: 92vw; max-height: calc(100vh - 60px); padding: 0; overflow: hidden auto; border-radius: var(--r-xl); white-space: normal; }
 .fp-head { display: flex; align-items: flex-start; gap: var(--s2); padding: 14px 14px 10px; }
 .fp-title { font-size: var(--t-lg); font-weight: 600; letter-spacing: -.012em; }
 .fp-sub { margin-top: 2px; font-size: var(--t-sm); color: var(--dim); }
@@ -63,6 +74,13 @@
 .fp-next { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-sm); text-decoration: none; }
 .fp-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 10px; padding-bottom: 10px; }
 .fp-counts .fp-dim { margin-right: 4px; }
+.fp-unsent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); font-size: var(--t-sm); }
+.fp-unsent b { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--mod-ink); }
+.fp-unsent svg { flex: none; }
+.fp-summary { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
+.fp-summary textarea { box-sizing: border-box; width: 100%; min-height: calc(2lh + 14px); max-height: 10lh; padding: 6px var(--s2); resize: none; field-sizing: content;
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--t-sm); line-height: 1.5; }
+.fp-summary textarea::placeholder { color: var(--faint); opacity: 1; }
 .fp-actions { display: flex; flex-direction: column; gap: var(--s2); padding: 12px 14px 14px; border-top: 1px solid var(--line); background: var(--bg2); }
 .fp-action { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-lg); padding: 6px 12px; text-align: left; }
 .fp-action:not(.primary) svg { color: var(--dim); }
@@ -70,53 +88,3 @@
 .fp-action-sub { font-size: var(--t-xs); font-weight: 400; color: var(--dim); }
 .fp-action kbd { flex: none; }
 .fp-action.primary kbd { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.32); color: #fff; }
-
-/* the bar gives way from the right as the window narrows: decoration first, then detail */
-@media (max-width: 1280px) { .rb-worktree, .review-bar .stat-blocks { display: none; } }
-@media (max-width: 1120px) { .rb-stat, .rb-divider, .rb-layout-label { display: none; } }
-@media (max-width: 920px) { .rb-comments, .rb-base, .rb-arrow, .rb-sep { display: none; } .rb-meter { width: 56px; } }
-
-/* ---- Activity bar: one 48px rail, one panel showing at a time ---- */
-.activity-bar { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--s1); padding: 6px 0;
-  box-sizing: border-box; background: var(--bg2); }
-.activity-bar button { box-shadow: none; position: relative; width: 36px; height: 36px; display: grid; place-items: center;
-  border: 0; border-radius: var(--r-lg); background: none; color: var(--dim); padding: 0; }
-.activity-bar button:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--fg); }
-.activity-bar button:active:not(:disabled) { transform: scale(.94); }
-/* the open panel is a soft tile behind its icon rather than a hard spine on the edge */
-.activity-bar button.on, .activity-bar button.on:hover:not(:disabled) { background: var(--sel); color: var(--fg); }
-.activity-bar button:focus-visible { outline-offset: -2px; }
-.act-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
-/* The two buttons that moved down here were styled as side bar corner controls;
-   on the rail they are rail buttons like every other. */
-.act-foot .theme-toggle, .act-foot button { width: 36px; height: 36px; margin: 0; border-radius: var(--r-lg); color: var(--dim); }
-.act-foot .theme-toggle:hover:not(:disabled), .act-foot button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
-.act-badge { position: absolute; right: 1px; bottom: 2px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: var(--r-full);
-  background: var(--accent); color: var(--accent-fg); font-size: 9px; font-weight: 700; line-height: 15px; text-align: center;
-  font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg2); }
-
-/* ---- Status bar ---- */
-.status-bar { flex: none; height: 24px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2);
-  background: var(--bg2); color: var(--dim); border-top: 1px solid var(--line); font-size: var(--t-xs);
-  position: relative; overflow: hidden; white-space: nowrap; }
-/* one row, always: only blame and the file name give way */
-.status-bar > * { flex-shrink: 0; }
-.status-bar .sb-gap { flex: 1; }
-.status-bar .dim { color: inherit; }
-.status-bar button { box-shadow: none; display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px;
-  border: 0; border-radius: var(--r-sm); background: none; color: inherit; font-size: var(--t-xs); }
-.status-bar button:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--fg); }
-.status-bar button:active:not(:disabled) { transform: none; }
-.status-bar button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.status-bar kbd { min-width: 16px; height: 16px; font-size: 10px; border-bottom-width: 1px; }
-.status-bar .sb-blame { display: inline-flex; align-items: center; gap: 5px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
-.status-bar .sb-blame-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-bar .sb-current { max-width: 40ch; min-width: 0; flex-shrink: 1; }
-.status-bar .sb-current .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-bar .sb-current.is-viewed { color: var(--add); }
-.status-bar .sb-box { width: 11px; height: 11px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 3px; opacity: .85; }
-/* The one thing on the strip that is wrong rather than informational, so it
-   takes the warning colour the rest of the app uses for a failed write. */
-.status-bar .sb-offline { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 var(--s2); border-radius: var(--r-sm);
-  background: var(--del); color: #fff; font-weight: 600; }
-@media (max-width: 760px) { .status-bar .sb-keys { display: none; } }

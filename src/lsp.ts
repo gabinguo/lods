@@ -14,7 +14,7 @@ interface LspDiagnostic { range: { start: Pos }; message: string; code?: number 
 /**
  * Minimal LSP client over stdio: enough for definition / references / hover /
  * diagnostics on files the reviewer clicks. One process per configured language.
- * ponytail: no incremental sync, no cancellation; didOpen per request re-sends
+ * shortcut: no incremental sync, no cancellation; didOpen per request re-sends
  * the whole file. Fine for click-driven use.
  */
 export class LspClient {

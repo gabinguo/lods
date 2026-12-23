@@ -4,7 +4,7 @@
  * for — so this keeps the half that does the recognising, the language's own
  * colour, and writes a two-character monogram where the glyph would be.
  *
- * ponytail: monograms, not brand marks. Swap in an icon font if the shapes ever
+ * shortcut: monograms, not brand marks. Swap in an icon font if the shapes ever
  * matter more than the bundle.
  */
 

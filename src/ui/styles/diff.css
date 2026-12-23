@@ -1,10 +1,15 @@
-/* diff: the editor pane, file cards, hunk ticks, ruler, diagnostics and find.
+/* diff: the editor pane, the file on the page, hunk ticks, ruler, diagnostics and find.
    Every rule here is scoped to the pane (.main) or to a card (.file), so none
    of it can reach the side bar, the review bar or a dialog. */
-.main { flex: 1; min-width: 0; position: relative; }
+.main { flex: 1; min-height: 0; min-width: 0; position: relative; }
 .main > .scroll { height: 100%; overflow: auto; }
+/* it holds the focus so the scroll keys work: a ring round the whole page would say nothing */
+.main > .scroll:focus { outline: none; }
+/* never empty, or the renderer takes the file for one above the view and, once its rows
+   are drawn, scrolls down by their whole height to make up for them */
+.main diffs-container { min-height: 1px; }
 /* the wider right edge is the ruler's lane */
-.main > .scroll > .content { padding: 14px 26px 14px 16px; }
+.main > .scroll > .content { padding: 0 12px 64px 0; }
 
 /* the overview ruler: one strip for the file being read, beside the scrollbar */
 .main > .ruler { position: absolute; top: 0; bottom: 0; width: 12px; z-index: 5; cursor: pointer;
@@ -18,58 +23,28 @@
 .main .ruler-mark.warning { right: 0; width: 4px; background: var(--mod); }
 .main .ruler-mark.error { right: 0; width: 4px; background: var(--del); }
 
-/* clip, not hidden: overflow:hidden would make each card its own scroll
-   container and its sticky header would stick to nothing. */
-/* No :hover styling on the card itself. The whole card is a scroll-sized target,
-   so with a still cursor every card that slides past picks up and drops :hover,
-   and any transition on it reads as the panel flickering. */
-/* The card is the measure its header lays out against: beside the Reference
-   panel it can be a third of the window, and the header gives way by width. */
-.main .file { margin-bottom: var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: clip;
-  background: var(--bg); box-shadow: var(--shadow); container-type: inline-size; }
+.main .file { background: var(--bg); }
 
-/* ---- The file header: fold, status and path, then what the file holds, then its actions ---- */
-/* Sticky inside its card, so the file being read is named at the top of the
-   pane however far down it the reader is. No hover fill, for the same reason
-   as the card: headers slide under a still pointer all the time. */
-.file-head { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: var(--s2); height: 40px; box-sizing: border-box;
-  padding: 0 var(--s2) 0 6px; background: var(--bg2); border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; }
-.file-head.is-closed { border-bottom: 0; }
-/* the comment picker drops out of the header: lift it over the headers and the ruler beside it */
-.file-head.has-menu { z-index: 30; }
-.file-head .file-fold { width: 24px; height: 24px; color: var(--faint); }
-.file-head .file-fold:hover:not(:disabled) { color: var(--fg); }
+/* ---- What the file says of itself, in the bar over the page ---- */
+.file-head { display: flex; align-items: center; gap: var(--s2); white-space: nowrap; }
 /* The name is the subject and the directory its context. A long path gives up
    its directory, from the left and all of it if need be, while the name stays
    whole; only a card too narrow for the name alone clips it. */
-.file-head .file-path { display: flex; align-items: baseline; min-width: 0; overflow: hidden; font-size: var(--t-sm); }
-.file-head .file-dir, .file-head .file-prev { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; color: var(--dim); }
-.file-head .file-base { flex: none; font-weight: 600; color: var(--fg); }
-/* a viewed file steps back: what is left to read stays the loudest */
-.file-head.is-viewed .file-base { color: var(--dim); }
+.file-head .file-path { display: flex; align-items: baseline; min-width: 0; overflow: hidden; font-size: var(--t-md); }
+/* the ratio is what makes the name last: at a small one it would lose its end while the folder still shows */
+.file-head .file-dir, .file-head .file-prev { flex: 0 999999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; color: var(--dim); }
+.file-head .file-base { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--fg); }
 .file-head .file-rename { flex: none; align-self: center; margin: 0 var(--s1); color: var(--faint); }
 /* copying the path is offered where the pointer or the focus already is, not on every row at once */
 .file-head .file-copy { color: var(--faint); opacity: 0; }
 .file-head:hover .file-copy, .file-head .file-copy:focus-visible { opacity: 1; }
 .file-head .file-copy:hover:not(:disabled) { color: var(--fg); }
 .file-head .file-gap { flex: 1; min-width: var(--s2); }
-/* the size note gives way before the file name does */
-.file-head .file-note { flex: 0 999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-xs); color: var(--dim); }
-.file-head .file-show { flex: none; height: var(--h-sm); padding: 0 var(--s2); font-size: var(--t-xs); }
-/* DiffStat is drawn by base.css; here its squares only sit a little closer to the numbers */
-.file-head .stat-blocks { margin-left: 2px; }
-.file-head .file-sep { flex: none; width: 1px; height: 18px; margin: 0 2px; background: var(--line-strong); }
-/* the file's own tick: a checkbox drawn as a button, green once it settles the file */
-.file-head button.file-viewed { flex: none; display: inline-flex; align-items: center; gap: 6px; height: var(--h); padding: 0 10px 0 8px;
-  font-size: var(--t-sm); font-weight: 500; }
-.file-head .viewed-box { width: 13px; height: 13px; box-sizing: border-box; border: 1.5px solid var(--line-strong); border-radius: 3px; background: var(--bg);
-  transition: border-color .12s ease; }
-.file-head button.file-viewed:hover .viewed-box { border-color: var(--dim); }
 /* how far through the file's hunks the reader is, while it is not viewed yet */
 .file-head .hunk-progress { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-xs); color: var(--dim); font-variant-numeric: tabular-nums; }
 .file-head .hunk-progress > span { display: inline-flex; }
 /* One pill, not three controls: the count reads as a badge and the chevrons
-   sit inside it, so a file header with comments stays one glance wide. */
+   sit inside it, so a header with comments stays one glance wide. */
 .file-head .comment-nav { display: inline-flex; align-items: center; flex: none; height: 22px; border-radius: var(--r-full);
   background: var(--accent-soft); color: var(--accent-ink); }
 .file-head .comment-nav .count { box-shadow: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 0;
@@ -87,24 +62,34 @@
 .file-head .diag-count { padding-left: 6px; color: var(--del-ink); background: var(--del-soft); }
 .file-head .diag-count.warn, .file-head .changed-since { color: var(--mod-ink); background: var(--mod-soft); }
 /* A narrow card keeps every action and the counts that matter, and lets the
-   ornaments go first: the stat squares, the divider and the hover-only copy
-   button, then the words beside the numbers (kept for screen readers). */
+   ornaments go first: the status word and the hover-only copy button, then the words beside the numbers (kept for screen readers). */
 @container (max-width: 560px) {
-  .file-head .stat-blocks, .file-head .file-sep, .file-head .file-copy { display: none; }
+  .file-head .file-copy, .file-head .status-word { display: none; }
 }
 @container (max-width: 480px) {
   .file-head .head-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-@container (max-width: 420px) {
-  .file-head .viewed-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .file-head button.file-viewed { padding: 0 8px; }
-}
+@container (max-width: 420px) { .file-head .delta, .file-head .hunk-progress { display: none; } }
+@container (max-width: 340px) { .file-head .comment-nav .step { display: none; } }
 
 /* a card the renderer could not draw (FileBoundary) keeps the header's shape */
 .main .file > .file-collapsed { display: flex; align-items: center; gap: var(--s2); min-height: 40px; box-sizing: border-box; padding: 0 var(--s3);
   background: var(--bg2); font-size: var(--t-sm); }
 
-/* comments on the whole file sit under its header, on the card's own chrome */
+/* a change too large to open unasked, or a lockfile */
+.file-held { display: flex; flex-direction: column; align-items: center; gap: var(--s1); padding: 18vh var(--s4) 0; text-align: center; color: var(--dim); }
+.file-held strong { font-size: var(--t-lg); font-weight: 600; color: var(--fg); }
+.file-held p { margin: 0; }
+.file-held button { display: inline-flex; align-items: center; gap: var(--s2); height: 28px; margin-top: var(--s3); }
+.gone { padding-top: 12vh; }
+.gone textarea { box-sizing: border-box; width: min(560px, 100%); margin-top: var(--s3); padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r);
+  background: var(--bg); color: var(--fg); font: var(--t-md)/1.55 var(--sans); resize: vertical; }
+.gone textarea:focus-visible { outline: none; border-color: var(--accent); }
+.gone-actions { display: flex; gap: var(--s2); }
+
+/* comments on the whole file sit over its first line */
+.main .file > .file-notes .file-unshown { display: flex; align-items: center; gap: var(--s2); width: 100%; height: 30px; padding: 0 16px; border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: var(--dim); font-size: var(--t-sm); text-align: left; }
 .main .file > .file-notes { padding: 2px 0; background: var(--bg2); border-bottom: 1px solid var(--line); }
 
 /* The tick that closes a hunk: a chip under its last row, at the left where
@@ -141,21 +126,21 @@
 .main .file .diag.warning > svg, .main .file .diag.warning b { color: var(--mod-ink); }
 
 /* ---- Find in file: VS Code's widget, pinned to the top right of the diff ---- */
-/* just under a stuck file header, so the card's own controls stay in reach while finding */
-.main > .find { position: absolute; top: 48px; right: calc(13px + var(--s4)); z-index: 20; display: flex; align-items: center; gap: 2px;
+/* room to scroll the first lines out from under it (FindBar keeps the page still) */
+.main:has(> .find) > .scroll > .content { padding-top: 48px; }
+:is(.main, .ref-panel) > .find { position: absolute; top: var(--s2); right: calc(13px + var(--s4)); z-index: 20; box-sizing: border-box; max-width: calc(100% - 13px - 2 * var(--s4)); display: flex; align-items: center; gap: 2px;
   padding: var(--s1); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); }
-.main > .find .find-field { position: relative; display: flex; align-items: center; margin-right: 2px; }
-.main > .find .find-field > svg { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
-.main > .find input { width: 220px; height: var(--h); box-sizing: border-box; padding: 0 30px 0 28px; font: inherit; font-size: var(--t-sm);
+:is(.main, .ref-panel) > .find .find-field { position: relative; flex: 0 1 220px; min-width: 0; display: flex; align-items: center; margin-right: 2px; }
+:is(.main, .ref-panel) > .find .find-field > svg { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
+:is(.main, .ref-panel) > .find input { width: 100%; height: var(--h); box-sizing: border-box; padding: 0 30px 0 28px; font: inherit; font-size: var(--t-sm);
   border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
-.main > .find input:hover { border-color: var(--line-strong); }
+:is(.main, .ref-panel) > .find input:hover { border-color: var(--line-strong); }
 /* the options sit inside the field, the way an editor's do */
-.main > .find button.find-opt { position: absolute; right: 2px; box-shadow: none; display: grid; place-items: center; width: 24px; height: 20px; padding: 0;
+:is(.main, .ref-panel) > .find button.find-opt { position: absolute; right: 2px; box-shadow: none; display: grid; place-items: center; width: 24px; height: 20px; padding: 0;
   border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--dim); font-size: var(--t-xs); font-weight: 600; }
-.main > .find button.find-opt:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
-.main > .find button.find-opt.on, .main > .find button.find-opt.on:hover:not(:disabled) {
+:is(.main, .ref-panel) > .find button.find-opt:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+:is(.main, .ref-panel) > .find button.find-opt.on, :is(.main, .ref-panel) > .find button.find-opt.on:hover:not(:disabled) {
   color: var(--accent-ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-.main > .find button.find-opt:active:not(:disabled) { transform: none; }
-.main > .find .find-count { min-width: 6.5em; padding: 0 var(--s1); font-size: var(--t-sm); color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.main > .find .find-file { max-width: 14em; padding: 0 var(--s1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: var(--dim); }
-.main > .find .icon-btn:disabled { opacity: .4; }
+:is(.main, .ref-panel) > .find button.find-opt:active:not(:disabled) { transform: none; }
+:is(.main, .ref-panel) > .find .find-count { min-width: 6.5em; padding: 0 var(--s1); font-size: var(--t-sm); color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+:is(.main, .ref-panel) > .find .icon-btn:disabled { opacity: .4; }

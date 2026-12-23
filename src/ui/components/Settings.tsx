@@ -37,6 +37,12 @@ const THEMES: { value: ThemeChoice; label: string; icon: Glyph }[] = [
   { value: 'system', label: 'System', icon: Icon.themeSystem },
 ]
 
+type LineMode = 'scroll' | 'wrap'
+const LINES: { value: LineMode; label: string }[] = [
+  { value: 'scroll', label: 'Scroll' },
+  { value: 'wrap', label: 'Wrap' },
+]
+
 const LAYOUTS: { value: DiffStyle; label: string; icon: Glyph }[] = [
   { value: 'split', label: 'Split', icon: Icon.split },
   { value: 'unified', label: 'Unified', icon: Icon.unified },
@@ -118,6 +124,8 @@ interface Props {
   onTheme: (t: ThemeChoice) => void
   diffStyle: DiffStyle
   onDiffStyle: (s: DiffStyle) => void
+  wrapLines: boolean
+  onWrapLines: (v: boolean) => void
   /** null follows the project config */
   diagnostics: boolean | null
   onDiagnostics: (v: boolean | null) => void
@@ -179,8 +187,11 @@ export function Settings(p: Props) {
                   <Row label="Theme" keyHint="t" hint="Remembered in this browser.">
                     <Segmented value={p.theme} options={THEMES} onChange={p.onTheme} label="Colour theme" />
                   </Row>
-                  <Row label="Diff layout" keyHint="s" hint="Unified is used automatically while the Reference panel is open.">
+                  <Row label="Diff layout" keyHint="s" hint="One column is used when a side panel leaves no room for two.">
                     <Segmented value={p.diffStyle} options={LAYOUTS} onChange={p.onDiffStyle} label="Diff layout" />
+                  </Row>
+                  <Row label="Long lines" keyHint="w" hint="Wrap keeps the end of a long line on screen, in split view above all.">
+                    <Segmented value={p.wrapLines ? 'wrap' : 'scroll'} options={LINES} onChange={(v) => p.onWrapLines(v === 'wrap')} label="Long lines" />
                   </Row>
                 </section>
 

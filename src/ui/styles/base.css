@@ -6,7 +6,7 @@
 :root {
   color-scheme: light dark;
   /* A neutral, slightly cool grey scale with one blue accent. The chrome
-     (rail, side bar, status strip) sits on --bg2 and is deliberately the
+     (the side bar) sits on --bg2 and is deliberately the
      quieter surface: the diff is the work, everything around it recedes. */
   --bg: light-dark(#ffffff, #131416);
   --bg2: light-dark(#f6f6f7, #0d0e10);
@@ -95,7 +95,7 @@ body { margin: 0; font: var(--t-md)/1.45 var(--sans); letter-spacing: -.006em; b
 /* Every number in the chrome is one that changes while you read: line numbers,
    +/- counts, viewed tallies, sha prefixes. Proportional digits make them
    shuffle sideways on each poll. Lock the advance width. */
-.mono, kbd, .delta, .status-bar, .diag-count, .sidebar h3, .ref-loc { font-variant-numeric: tabular-nums; }
+.mono, kbd, .delta, .diag-count, .ref-loc { font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); }
 button { font: inherit; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg); color: var(--fg); cursor: pointer;
   box-shadow: var(--shadow);
@@ -139,7 +139,8 @@ button.quiet:hover:not(:disabled) { color: var(--fg); }
 .num-field { display: inline-flex; align-items: center; gap: var(--s2); }
 .num-field input { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
 
-.notice { position: fixed; bottom: 40px; left: 50%; z-index: 70; display: flex; align-items: center; gap: var(--s2); max-width: min(560px, 90vw);
+/* over the page, clear of the side bar and of the bar under the page */
+.notice { position: absolute; bottom: 64px; left: 0; right: 0; z-index: 70; display: flex; align-items: center; gap: var(--s2); width: fit-content; max-width: min(560px, 90%); box-sizing: border-box; margin: 0 auto;
   padding: 8px 14px 8px 12px; border-radius: var(--r-lg); font-size: var(--t-sm); font-weight: 500; background: var(--fg); color: var(--bg);
   box-shadow: var(--shadow-lg); animation: notice-in .16s ease-out both; }
 /* the pill is the text colour inverted, so its mark takes the other theme's shade */
@@ -147,7 +148,7 @@ button.quiet:hover:not(:disabled) { color: var(--fg); }
 .notice.is-done svg { color: light-dark(#4ade80, #1a7f37); }
 .notice.is-error svg { color: light-dark(#ff8f86, #c0302c); }
 .notice.is-info svg { color: light-dark(#8fbaff, #0f62d6); }
-@keyframes notice-in { from { transform: translate(-50%, 8px); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
+@keyframes notice-in { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
 
 
 /* ---- Loading and empty: the two states that were one centred sentence ---- */
@@ -163,11 +164,13 @@ button.quiet:hover:not(:disabled) { color: var(--fg); }
 .skel-bar { height: 10px; border-radius: var(--r-sm); background: var(--line); animation: skel 1.4s ease-in-out infinite; }
 @keyframes skel { 0%, 100% { opacity: .45 } 50% { opacity: .9 } }
 
-.empty { height: 100%; display: grid; place-items: center; padding: var(--s6); }
+.empty { box-sizing: border-box; height: 100%; display: grid; place-items: center; padding: var(--s6); }
 .empty-inner { display: flex; flex-direction: column; align-items: center; gap: var(--s2); max-width: 46ch; text-align: center; }
 .empty .logo { color: var(--dim); opacity: .7; margin-bottom: var(--s2); }
 .empty p { margin: 0; color: var(--dim); }
 .empty strong { font-size: var(--t-lg); font-weight: 600; color: var(--fg); letter-spacing: -.012em; }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); margin-top: var(--s3); }
+.empty-actions button { height: 28px; }
 .empty .hint { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s1); color: var(--dim); font-size: var(--t-sm); }
 
 /* ---- Form controls: one look for every select and number field ---- */
@@ -203,19 +206,15 @@ button.ghost:hover:not(:disabled) { background: var(--hover); color: var(--fg); 
 /* green settles something: resolving a thread, ticking a file viewed */
 button.good { color: var(--add-ink); background: var(--add-soft); border-color: var(--add-edge); box-shadow: none; font-weight: 600; }
 button.good:hover:not(:disabled) { background: color-mix(in srgb, var(--add) 17%, transparent); }
+button.danger { color: var(--del-ink); background: var(--del-soft); border-color: color-mix(in srgb, var(--del) 35%, transparent); box-shadow: none; font-weight: 600; }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--del) 17%, transparent); }
 button :where(svg) { flex: none; }
 
-/* git's letter for a file's change, tinted the way the diff tints it */
-.status-badge { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: var(--r-sm);
-  font: 700 10px/1 var(--mono); letter-spacing: 0; }
-.status-badge.s-A { color: var(--add-ink); background: var(--add-soft); }
-.status-badge.s-M { color: var(--mod-ink); background: var(--mod-soft); }
-.status-badge.s-D { color: var(--del-ink); background: var(--del-soft); }
-.status-badge.s-R { color: var(--accent-ink); background: var(--accent-soft); }
-.stat-blocks { display: inline-flex; gap: 2px; margin-left: 4px; align-self: center; }
-.stat-blocks i { width: 7px; height: 7px; border-radius: 2px; background: var(--line-strong); }
-.stat-blocks i.add { background: var(--add); }
-.stat-blocks i.del { background: var(--del); }
+/* what happened to a file, in a word, for the ones that are not simply edited */
+.status-word { flex: none; font-size: var(--t-xs); }
+.status-word.s-A { color: var(--add-ink); }
+.status-word.s-D { color: var(--del-ink); }
+.status-word.s-R { color: var(--accent-ink); }
 .ring { flex: none; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 2; }
 .ring-track { stroke: var(--line-strong); }
@@ -223,11 +222,13 @@ button :where(svg) { flex: none; }
 .chip { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 8px; border-radius: var(--r-full); white-space: nowrap;
   font-size: var(--t-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chip-open { color: var(--accent-ink); background: var(--accent-soft); }
-.chip-draft { color: var(--mod-ink); background: var(--mod-soft); }
+.chip-draft, .chip-outdated { color: var(--mod-ink); background: var(--mod-soft); }
 .chip-resolved { color: var(--add-ink); background: var(--add-soft); }
 .count-pill { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 18px; padding: 0 6px; border: 0; border-radius: var(--r-full);
   background: var(--accent-soft); color: var(--accent-ink); font-size: var(--t-xs); font-weight: 600; line-height: 1; box-shadow: none;
   font-variant-numeric: tabular-nums; }
+/* filled: someone answered, and the thread is waiting on you */
+.count-pill.is-answered, button.count-pill.is-answered:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); }
 button.count-pill:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 button.count-pill:active:not(:disabled) { transform: none; }
 .avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: #fff; font-weight: 700; line-height: 1; user-select: none; }

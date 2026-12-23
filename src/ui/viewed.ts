@@ -1,4 +1,5 @@
 import type { FileDiffMetadata } from '@pierre/diffs'
+import { viewedPath } from '../progress'
 
 /**
  * One version of one file: the path, plus the blob ids of both sides of its
@@ -9,12 +10,19 @@ import type { FileDiffMetadata } from '@pierre/diffs'
 export const fileKey = (f: FileDiffMetadata) => `${f.name}:${f.prevObjectId ?? ''}:${f.newObjectId ?? ''}`
 
 /**
- * The file a stored viewed entry stands for. Entries are `fileKey` strings; one
- * with no ids appended was written before versions were recorded.
- * ponytail: a path ending in `:hex:hex` loses its tail here. No such path has
- * turned up, and being wrong costs one file asking to be read again.
+ * Names the version for the highlighter, which keeps a coloured file under this
+ * key so that coming back to it costs nothing. Without both ids there is no
+ * telling two versions apart, and nothing is kept.
  */
-export const viewedPath = (entry: string) => entry.replace(/:[0-9a-f]*:[0-9a-f]*$/, '')
+export const withCacheKey = (f: FileDiffMetadata) => {
+  if (f.prevObjectId && f.newObjectId) f.cacheKey = fileKey(f)
+  return f
+}
+
+/** git shortens a blob id to suit the repository, and an untracked file's is cut elsewhere: one id can come in two lengths */
+const sameId = (a: string, b: string) => a === b || (a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a)))
+const isZero = (id: string) => /^0+$/.test(id)
+const idsOf = (entry: string) => entry.slice(viewedPath(entry).length + 1).split(':')
 
 /**
  * Split the files on screen into the ones already read and the ones read at
@@ -26,32 +34,34 @@ export const viewedPath = (entry: string) => entry.replace(/:[0-9a-f]*:[0-9a-f]*
  * same thing to be told, which is what the second set is for.
  */
 export function splitViewed(stored: string[], files: FileDiffMetadata[]) {
-  const keys = new Set(stored)
-  const paths = new Set(stored.map(viewedPath))
+  const ids = new Map(stored.map((e) => [viewedPath(e), e === viewedPath(e) ? null : idsOf(e)]))
   const viewed = new Set<string>()
   const changed = new Set<string>()
   for (const f of files) {
     // A bare path predates version tracking. Honour it as viewed: unticking a
     // review already in progress to announce a feature is a poor trade.
-    if (keys.has(fileKey(f)) || keys.has(f.name)) viewed.add(f.name)
-    else if (paths.has(f.name)) changed.add(f.name)
+    const at = ids.get(f.name)
+    if (at === undefined) continue
+    if (!at || (sameId(at[0], f.prevObjectId ?? '') && sameId(at[1], f.newObjectId ?? ''))) viewed.add(f.name)
+    else changed.add(f.name)
   }
   return { viewed, changed }
 }
 
 /**
- * Entries after ticking or unticking one file. Every version that file was
- * ticked at goes, so it keeps at most one entry and re-reading a changed file
- * replaces the stale one rather than stacking beside it. Entries for files this
- * view no longer shows go too: nothing can ever match them again, and they
- * would otherwise pile up for as long as the review lasts.
+ * What ticking a file in one commit or since a round says about the whole
+ * range: with the old side of this diff already read there, reading this diff
+ * reads the rest, and a file that starts here has nothing else to read.
+ * Returns the whole range's new entry, or undefined when it stays as it is.
  */
-export function nextViewed(stored: string[], files: FileDiffMetadata[], path: string, on: boolean): string[] {
-  const file = files.find((f) => f.name === path)
-  if (!file) return stored
-  const live = new Set(files.map((f) => f.name))
-  const kept = stored.filter((e) => viewedPath(e) !== path && live.has(viewedPath(e)))
-  return on ? [...kept, fileKey(file)] : kept
+export function carryViewed(whole: string[], f: FileDiffMetadata): string | undefined {
+  const { prevObjectId: prev, newObjectId: next } = f
+  if (!prev || !next) return undefined
+  const entry = whole.find((e) => viewedPath(e) === f.name)
+  if (!entry) return isZero(prev) ? fileKey(f) : undefined
+  if (entry === f.name) return undefined
+  const [old, at] = idsOf(entry)
+  return sameId(at, prev) ? `${f.name}:${old}:${next}` : undefined
 }
 
 /**

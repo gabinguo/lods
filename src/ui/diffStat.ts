@@ -11,9 +11,19 @@ export function diffStat(file: FileDiffMetadata): { add: number; del: number } {
   return file.hunks.reduce((a, h) => ({ add: a.add + h.additionLines, del: a.del + h.deletionLines }), { add: 0, del: 0 })
 }
 
+/** how many lines a file changes, which decides whether it opens unasked */
+export function changedLines(file: FileDiffMetadata): number {
+  const { add, del } = diffStat(file)
+  return add + del
+}
+
 export function totalStat(files: FileDiffMetadata[]): { add: number; del: number } {
   return files.reduce((a, f) => {
     const s = diffStat(f)
     return { add: a.add + s.add, del: a.del + s.del }
   }, { add: 0, del: 0 })
 }
+
+// written by a package manager: worth a glance for what moved, not a line-by-line read
+const LOCKFILES = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock|go\.sum)$/
+export const isLockfile = (path: string) => LOCKFILES.test(path)

@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from 'react'
-import { lang, type Location } from './api'
+import { errorText, lang, type Location } from './api'
+import { lineNow } from './lineNow'
 
 export interface RefTarget {
-  /** what the user asked for */
-  mode: 'definition' | 'references'
+  /** what the user asked for: a symbol's code, or simply a file */
+  mode: 'definition' | 'references' | 'file'
   symbol: string
   /** candidates; the panel shows `locations[index]` */
   locations: Location[]
@@ -17,11 +18,30 @@ export interface TokenAt {
   line: number
   col: number
   symbol: string
+  /** for a line of the diff, that line and its neighbours: the language server reads the working tree, where it may sit elsewhere */
+  around?: string[]
+  /** on a line this change removes, which the working tree no longer has */
+  removed?: boolean
 }
 
 export interface MenuAt extends TokenAt {
   x: number
   y: number
+  /** opened on a line of the diff, which can be commented on; the Reference panel's cannot */
+  inDiff?: true
+}
+
+/** the compiler's own assertion says nothing to a reader: it was asked about a place it has no symbol for */
+const lookupError = (e: unknown) => (/^Debug Failure/.test(errorText(e)) ? 'no lookup for this symbol' : errorText(e))
+
+/** The same symbol where the working tree has it, or why it cannot be looked up there. */
+async function inWorktree(at: TokenAt): Promise<TokenAt | string> {
+  if (at.removed) return 'this line was removed: look the symbol up on the new side'
+  if (!at.around) return at
+  const file = await lang.file(at.path).catch(() => null)
+  if (!file) return 'this file is no longer in the working tree: no lookup here'
+  const line = lineNow(file.text.split('\n'), at.line, at.around)
+  return line ? { ...at, line } : 'this line is not in the working tree any more: no lookup here'
 }
 
 /**
@@ -44,15 +64,27 @@ export function useSymbols() {
     setStack((s) => [...s, { mode, symbol, locations, index: 0 }])
   }, [])
 
+  /** Show one file of the project that is not part of the change, from its top or at one line. */
+  const openFile = useCallback((path: string, line = 0) => {
+    setStack((s) => {
+      const top = s.at(-1)
+      const again = top?.mode === 'file' && top.locations[0].path === path
+      if (again && top.locations[0].line === line) return s
+      return [...(again ? s.slice(0, -1) : s), { mode: 'file', symbol: path, locations: [{ path, external: false, line, col: 0, preview: '' }], index: 0 }]
+    })
+  }, [])
+
   /** Look a symbol up and show the result, reporting anything that goes wrong. */
   const lookup = useCallback(
-    async (mode: RefTarget['mode'], at: TokenAt) => {
+    async (mode: 'definition' | 'references', from: TokenAt) => {
       try {
+        const at = await inWorktree(from)
+        if (typeof at === 'string') return say(at)
         const locations = await lang[mode](at.path, at.line, at.col)
         if (!locations.length) return say(`no ${mode} for “${at.symbol}”`)
         push(mode, at.symbol, locations)
       } catch (e) {
-        say(String(e).replace(/^Error:\s*\d*\s*/, ''))
+        say(lookupError(e))
       }
     },
     [push],
@@ -64,8 +96,10 @@ export function useSymbols() {
    * both, so nothing has to be memorised.
    */
   const follow = useCallback(
-    async (at: TokenAt) => {
+    async (from: TokenAt) => {
       try {
+        const at = await inWorktree(from)
+        if (typeof at === 'string') return say(at)
         const defs = await lang.definition(at.path, at.line, at.col)
         const here = defs.length > 0 && defs.every((d) => d.path === at.path && d.line === at.line)
         if (!here && defs.length) return push('definition', at.symbol, defs)
@@ -76,15 +110,14 @@ export function useSymbols() {
         if (!others.length) return say(here ? `“${at.symbol}” is never used elsewhere` : `no definition for “${at.symbol}”`)
         push('references', at.symbol, refs)
       } catch (e) {
-        say(String(e).replace(/^Error:\s*\d*\s*/, ''))
+        say(lookupError(e))
       }
     },
     [push],
   )
 
   const tokenClick = useCallback(
-    (path: string, line: number, col: number, symbol: string, e: MouseEvent) => {
-      const at = { path, line, col, symbol }
+    (at: TokenAt, e: MouseEvent) => {
       if (e.metaKey || e.ctrlKey) {
         e.preventDefault()
         follow(at)
@@ -102,11 +135,13 @@ export function useSymbols() {
   // newest one is allowed to show.
   const hoverTicket = useRef(0)
 
-  const tokenEnter = useCallback((path: string, line: number, col: number, el: HTMLElement) => {
+  const tokenEnter = useCallback((from: TokenAt, el: HTMLElement) => {
     window.clearTimeout(hoverTimer.current)
     const ticket = ++hoverTicket.current
     hoverTimer.current = window.setTimeout(async () => {
-      const info = await lang.hover(path, line, col).catch(() => null)
+      const at = await inWorktree(from)
+      if (typeof at === 'string' || ticket !== hoverTicket.current) return
+      const info = await lang.hover(at.path, at.line, at.col).catch(() => null)
       if (!info || ticket !== hoverTicket.current) return
       const r = el.getBoundingClientRect()
       setHover({ ...info, x: r.left, y: r.bottom + 4 })
@@ -136,6 +171,6 @@ export function useSymbols() {
   return {
     current, depth: stack.length, back, close, select,
     hover, notice, menu, openMenu, closeMenu,
-    tokenClick, tokenEnter, tokenLeave, lookup, follow, say,
+    tokenClick, tokenEnter, tokenLeave, lookup, follow, say, openFile,
   }
 }

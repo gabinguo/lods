@@ -29,7 +29,7 @@ Usage: lods [base] [options]
                        that landed after you branched stays out of the review.
                        Accepts a range too (main..feature) or a commit sha.
                        Omit to review the worktree against HEAD.
-                       Pass it plainly — unlike diffx, there is no "--".
+                       Pass it plainly: there is no "--" before it.
   -p, --port <port>    Port (default: random free port)
       --host <host>    Bind address (default: 127.0.0.1)
       --no-open        Don't open the browser

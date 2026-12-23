@@ -1,7 +1,7 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, open, readFile, readlink } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import type { Blame, Commit } from './types.js'
 
@@ -134,7 +134,8 @@ export async function rangeEnds(range: string): Promise<{ from: string; to: stri
   return { from: (await gitAsync(['merge-base', '--end-of-options', a || 'HEAD', to])).trim(), to }
 }
 
-export async function rangeDiff(base: string | null, exclude?: string[]): Promise<string> {
+/** `large` is filled with the untracked text files listed without their content, and their size */
+export async function rangeDiff(base: string | null, exclude?: string[], large: Record<string, number> = {}): Promise<string> {
   const paths = excludeArgs(exclude)
   const sep = paths.length ? ['--', ...paths] : []
   if (base && base.includes('..')) {
@@ -144,7 +145,7 @@ export async function rangeDiff(base: string | null, exclude?: string[]): Promis
   // the untracked files do not depend on where the range starts: ask for both at once
   const [patch, untracked] = await Promise.all([
     rangeFrom(base).then((from) => gitAsync(['diff', ...DIFF_FLAGS, '--end-of-options', from, ...sep])),
-    untrackedDiff(exclude),
+    untrackedDiff(exclude, large),
   ])
   return untracked ? `${patch}\n${untracked}` : patch
 }
@@ -238,36 +239,76 @@ const blobId = (buf: Buffer) => createHash('sha1').update(`blob ${buf.length}\0`
 
 const UNTRACKED_MAX = 1024 * 1024
 
-async function untrackedDiff(exclude?: string[]): Promise<string> {
+/** A path as git writes it in a patch: quoted when it holds a quote, a backslash or a control character. */
+function patchPath(path: string): string {
+  if (!/["\\\x00-\x1f\x7f]/.test(path)) return path
+  const named: Record<string, string> = { '\n': '\\n', '\t': '\\t', '\r': '\\r', '"': '\\"', '\\': '\\\\' }
+  return `"${path.replace(/["\\\x00-\x1f\x7f]/g, (ch) => named[ch] ?? `\\${ch.charCodeAt(0).toString(8).padStart(3, '0')}`)}"`
+}
+
+/** Whether a file is binary the way git decides it, from its first bytes alone. */
+async function startsBinary(abs: string): Promise<boolean> {
+  const file = await open(abs)
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(8192), 0, 8192, 0)
+    return buffer.subarray(0, bytesRead).includes(0)
+  } finally {
+    await file.close()
+  }
+}
+
+async function untrackedDiff(exclude: string[] | undefined, large: Record<string, number>): Promise<string> {
   const root = repoRoot()
-  const files = (await gitAsync(['ls-files', '--others', '--exclude-standard', ...(excludeArgs(exclude).length ? ['--', ...excludeArgs(exclude)] : [])])).trim()
-  if (!files) return ''
+  const paths = excludeArgs(exclude)
+  // from the root: elsewhere git lists only what is below, by a path relative to there
+  const files = (await gitAsync(['ls-files', '-z', '--others', '--exclude-standard', ...(paths.length ? ['--', ...paths] : [])], { cwd: root })).split('\0')
   const parts = await Promise.all(
     files
-      .split('\n')
       // an untracked folder without its own .gitignore drags in its dependencies: thousands of files nobody reviews
-      .filter((file) => !/(^|\/)node_modules\//.test(file))
+      .filter((file) => file && !/(^|\/)node_modules\//.test(file))
       .map(async (file) => {
         const abs = join(root, file)
+        const [a, b] = [patchPath(`a/${file}`), patchPath(`b/${file}`)]
+        const head = (mode: string, id: string) => [`diff --git ${a} ${b}`, `new file mode ${mode}`, `index 0000000..${id}`]
+        const added = (lines: string[]) => ['--- /dev/null', `+++ ${b}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)]
         try {
-          const st = await stat(abs)
+          // a link is reviewed as git stores it, the path it points to, whether or not that exists
+          const st = await lstat(abs)
+          if (st.isSymbolicLink()) {
+            const to = await readlink(abs)
+            return [...head('120000', blobId(Buffer.from(to))), ...added(to.split('\n')), '\\ No newline at end of file'].join('\n')
+          }
           if (!st.isFile()) return ''
-          const binary = (id: string) => [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${id}`, `Binary files /dev/null and b/${file} differ`].join('\n')
+          const binary = (id: string) => [...head('100644', id), `Binary files /dev/null and ${b} differ`].join('\n')
           // a bundle or an archive this size is not read line by line, and inlining it can make the patch too big to load.
-          // Not read at all, this runs on every poll: size and mtime stand in for the content as its version.
-          if (st.size > UNTRACKED_MAX) return binary(createHash('sha1').update(`${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 12))
+          // Not read through at all, this runs on every poll: size and mtime stand in for the content as its version.
+          if (st.size > UNTRACKED_MAX) {
+            if (!(await startsBinary(abs))) large[file] = st.size
+            return binary(createHash('sha1').update(`${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 12))
+          }
           const buf = await readFile(abs)
           if (buf.subarray(0, 8192).includes(0)) return binary(blobId(buf))
-          const head = [`diff --git a/${file} b/${file}`, 'new file mode 100644', `index 0000000..${blobId(buf)}`]
           const lines = buf.toString('utf-8').split('\n')
           if (lines.at(-1) === '') lines.pop()
-          return [...head, '--- /dev/null', `+++ b/${file}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')
+          // git prints no hunk for an empty file
+          return [...head('100644', blobId(buf)), ...(lines.length ? added(lines) : [])].join('\n')
         } catch {
           return ''
         }
       }),
   )
-  return parts.filter(Boolean).join('\n')
+  return parts.filter(Boolean).map((p) => `${p}\n`).join('')
+}
+
+/** Every file in the worktree that git tracks or would, by path: the whole project, not only what changed. */
+export async function listFiles(): Promise<string[]> {
+  const list = (args: string[]) => gitAsync(['ls-files', '-z', ...args], { cwd: repoRoot() }).then((s) => s.split('\0').filter(Boolean))
+  const [tracked, untracked, deleted] = await Promise.all([list(['--cached']), list(['--others', '--exclude-standard']), list(['--deleted'])])
+  // a file with a merge conflict is listed once per side of it; and an untracked
+  // node_modules is nobody's project, the same as in the diff
+  const paths = new Set([...tracked, ...untracked.filter((f) => !/(^|\/)node_modules\//.test(f))])
+  for (const d of deleted) paths.delete(d)
+  return [...paths].sort()
 }
 
 /** Read a worktree file, refusing paths that escape the repo. Returns null when missing/binary. */

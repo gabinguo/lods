@@ -1,72 +1,88 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { FileDiff } from '@pierre/diffs/react'
 import type { AnnotationSide, DiffLineAnnotation, FileDiffMetadata, OnDiffLineClickProps, OnTokenEventProps, SelectedLineRange, VirtualFileMetrics } from '@pierre/diffs'
 import type { Comment } from '../../types'
 import type { DiffStyle } from '../App'
 import type { Cursor } from '../hunkNav'
+import type { MenuAt, TokenAt } from '../useSymbols'
 import { lang, type Diagnostic } from '../api'
 import { Thread } from './Thread'
 import { CommentBox } from './CommentBox'
+import { NoText } from './NoText'
+import { around } from '../lineNow'
+import { boxesOf, cardOf, closeBox, draftOf, openBox, placeBox, quoteOf, sendBox, useBoxes, type Box } from '../boxes'
+import type { Lines } from '../pickLines'
+import { where } from '../where'
+import { inHunk, sideLines, type Placed } from '../anchor'
+import { isLockfile } from '../diffStat'
 import { CommentMenu } from './CommentMenu'
 import { DIFF_CSS, THEME, type CodeTheme, type ThemeChoice } from './theme'
 import { tokenAtPoint } from './tokenAtPoint'
-import { DiffStat, IconButton, ProgressRing, StatusBadge } from './ui'
+import { DiffStat, IconButton, ProgressRing, StatusWord } from './ui'
 import { Icon } from '../icons'
 import { LINE_ROW, lineOf, rowSelector } from '../diffDom'
 import { diffStat } from '../diffStat'
 import { hunkSpans, viewedHunks } from '../viewed'
-import { MATCH_HIGHLIGHT } from '../selectionMatches'
+import { MATCH_HIGHLIGHT, rowsPainted } from '../selectionMatches'
 import { FIND_CURRENT, FIND_HIGHLIGHT } from './FindBar'
 import { diagsByPath } from './Ruler'
 
-type Pending = { side: AnnotationSide; lineNumber: number; startLine?: number }
-type Anno = Comment | { pending: Pending } | { diag: Diagnostic } | { hunk: string; nth: number }
+type Anno = Placed | { box: Box } | { diag: Diagnostic } | { hunk: string; nth: number }
 
 export interface SymbolHandlers {
-  onTokenClick: (path: string, line: number, col: number, symbol: string, e: MouseEvent) => void
-  onTokenEnter: (path: string, line: number, col: number, el: HTMLElement) => void
+  onTokenClick: (at: TokenAt, e: MouseEvent) => void
+  onTokenEnter: (at: TokenAt, el: HTMLElement) => void
   onTokenLeave: () => void
-  onTokenMenu: (at: { path: string; line: number; col: number; symbol: string; x: number; y: number }) => void
+  onTokenMenu: (at: MenuAt) => void
 }
 
 interface Props extends SymbolHandlers {
   file: FileDiffMetadata
+  /** the view being reviewed (all, a commit, a round): an open comment box belongs to one */
+  view: string
   /** extensions the server can type-check */
   languages: string[]
   /** whether to show type errors at all */
   diagnostics: boolean
   diffStyle: DiffStyle
+  /** wrap long lines instead of scrolling them */
+  wrapLines: boolean
   /** light / dark / follow the OS, chosen in the sidebar */
   themeType: ThemeChoice
   /** syntax colours for each appearance mode, chosen in Settings */
   codeTheme: CodeTheme
-  /** a fold-everything request; the nonce re-fires it when the state repeats */
-  foldAll: { folded: boolean; nonce: number } | null
-  /** fold or unfold this one file; the nonce re-fires it */
-  toggleFold: { nonce: number } | null
+  /** the bar over the diff: the file names itself there, beside the page's own controls */
+  headSlot: HTMLElement | null
   viewed: boolean
   /** viewed once, but the file has changed since — so the tick is gone */
   changedSinceViewed: boolean
   collapsed: boolean
   changedLines: number
   onExpand: () => void
-  onToggleViewed: () => void
+  /** size of an untracked file too big to come with the diff */
+  largeBytes?: number
+  /** read the file beside the review */
+  onOpenWhole: () => void
   /** keys of the hunks ticked off in this file; see hunkSpans */
   hunksViewed: readonly string[]
   onToggleHunk: (key: string) => void
-  comments: Comment[]
-  /** a keyboard request to comment at this cursor; the nonce re-triggers a repeat */
-  commentAt: { at: Cursor; nonce: number } | null
-  /** a request to open this file, sent when a jump lands in a folded one */
-  /** `whole` also shows every line, for a find match in an unchanged run */
-  reveal: { nonce: number; whole?: boolean } | null
+  comments: Placed[]
+  /** the keyboard cursor, when it is in this file: marked in the gutter so n, c and h have a visible place */
+  cursorAt: Cursor | null
+  /** a request to open this file, sent when a jump lands in it */
+  reveal: { nonce: number } | null
+  /** every line is shown, not only the changes; the page remembers it for a rebuilt card */
+  wholeFile: boolean
+  onWholeFile: (on: boolean) => void
   /** the comment the review is parked on, wherever it lives */
   currentComment: string | null
   /** ask the review to go to one comment: it unfolds, scrolls and marks it */
   onGoComment: (id: string) => void
-  onAdd: (c: { filePath: string; side: AnnotationSide; lineNumber: number; startLine?: number; lineContent: string; body: string }) => void
-  onUpdate: (id: string, fields: { body?: string; status?: Comment['status'] }) => void
-  onReply: (id: string, body: string) => void
+  /** a rejected promise means the comment was not saved, and its text is kept */
+  onAdd: (c: { filePath: string; side: AnnotationSide; lineNumber: number; startLine?: number; lineContent: string; context?: Comment['context']; body: string }) => unknown
+  onUpdate: (id: string, fields: { body?: string; status?: Comment['status'] }) => unknown
+  onReply: (id: string, body: string) => unknown
   onDelete: (id: string) => void
   onCursor: (c: Cursor) => void
 }
@@ -80,8 +96,10 @@ interface Props extends SymbolHandlers {
 function lineAt(hostEl: HTMLElement | null, y: number, side: AnnotationSide): number | null {
   const sr = hostEl?.querySelector('diffs-container')?.shadowRoot
   if (!sr) return null
+  // split view prints an unchanged line in both columns, under a number of its own in each
+  const column = sr.querySelector(`[data-${side}]`) ?? sr
   let best: { line: number; distance: number } | null = null
-  for (const row of sr.querySelectorAll<HTMLElement>(LINE_ROW)) {
+  for (const row of column.querySelectorAll<HTMLElement>(LINE_ROW)) {
     const type = row.dataset.lineType ?? ''
     // Context lines belong to both sides; changed lines only to their own.
     if (type.startsWith('change') && (type.includes('deletion') ? 'deletions' : 'additions') !== side) continue
@@ -97,28 +115,6 @@ function lineAt(hostEl: HTMLElement | null, y: number, side: AnnotationSide): nu
   return best?.line ?? null
 }
 
-/** Text of one line by side+number, so exports carry the code being discussed. */
-function oneLine(file: FileDiffMetadata, side: AnnotationSide, n: number): string {
-  // Stored lines keep their trailing newline; strip it or joining a range
-  // leaves a blank line between every quoted line.
-  const lines = (side === 'additions' ? file.additionLines : file.deletionLines).map((l) => l?.replace(/\r?\n$/, ''))
-  if (!file.isPartial) return lines[n - 1] ?? ''
-  for (const h of file.hunks) {
-    const start = side === 'additions' ? h.additionStart : h.deletionStart
-    const count = side === 'additions' ? h.additionCount : h.deletionCount
-    const idx = side === 'additions' ? h.additionLineIndex : h.deletionLineIndex
-    if (n >= start && n < start + count) return lines[idx + (n - start)] ?? ''
-  }
-  return ''
-}
-
-/** Every line a comment covers, so a range comment quotes the whole passage. */
-function lineContent(file: FileDiffMetadata, side: AnnotationSide, from: number, to: number): string {
-  const out: string[] = []
-  for (let n = from; n <= to; n++) out.push(oneLine(file, side, n))
-  return out.join('\n')
-}
-
 /**
  * The comment control ships pinned to the right of the gutter, where it lands
  * on top of the line numbers and is a poor drag target. Move it to the empty
@@ -130,7 +126,7 @@ function lineContent(file: FileDiffMetadata, side: AnnotationSide, from: number,
  */
 const UNSAFE_CSS = `
   ${DIFF_CSS}
-  /* the sizes METRICS below describes: the card's own header sits above the
+  /* the sizes METRICS below describes: nothing sits above the
      code, and a separator is a 30px bar 4px off the rows around it */
   [data-code] { padding-top: 0; }
   [data-separator="line-info"] { height: 30px; margin-block: 4px; }
@@ -151,9 +147,6 @@ const UNSAFE_CSS = `
  * a few pixels further off than the one before.
  */
 const METRICS: VirtualFileMetrics = { hunkLineCount: 50, lineHeight: 20, diffHeaderHeight: 0, hunkSeparatorHeight: 30, spacing: 4, paddingTop: 0, paddingBottom: 8 }
-
-/** controls inside the header do their own thing; a click anywhere else on it opens or folds the card */
-const HEAD_CONTROLS = 'button, a, input, label, [role="button"], [role="menu"], .comment-nav'
 
 /**
  * A callback with a fixed identity that always runs the latest body. The
@@ -178,35 +171,20 @@ function newSideLines(file: FileDiffMetadata): Set<number> {
 }
 
 export const FileCard = memo(function FileCard(props: Props) {
-  const { file, languages, diagnostics: showDiags, diffStyle, viewed, collapsed, changedLines, comments, commentAt } = props
-  const [pending, setPending] = useState<Pending | null>(null)
-  // a comment on the whole file, written in a box at the top of the card
-  const [fileDraft, setFileDraft] = useState(false)
+  const { file, languages, diagnostics: showDiags, diffStyle, viewed, collapsed, changedLines, comments, wholeFile } = props
+  // The card is rebuilt whenever the file or the theme changes under it, so
+  // which comment boxes are open is kept outside it, and so is their text.
+  const card = cardOf(props.view, file.name)
+  const kept = useBoxes(card)
+  const boxes = useMemo(() => kept.filter((b) => !b.sending).map((b) => placeBox(b, file)), [kept, file])
   const [selection, setSelection] = useState<SelectedLineRange | null>(null)
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null)
-  // Reading a whole file beats clicking every "N unmodified lines" separator.
-  const [wholeFile, setWholeFile] = useState(false)
-  // Folded to one line. Marking a file viewed folds it, but the two are
-  // separate: a viewed file can be opened again and stays viewed.
-  const [folded, setFolded] = useState(viewed)
-  useEffect(() => setFolded(viewed), [viewed])
-  // Fold/unfold every file at once. Keyed on the nonce, not the boolean, so
-  // "collapse all" still reaches a file the reviewer opened by hand since.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (props.foldAll) setFolded(props.foldAll.folded) }, [props.foldAll?.nonce])
-  // a card collapsed for its size opens the way a click on it does
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // a box between the hunks was opened while they were showing, and is only drawn while they do
   useEffect(() => {
-    if (!props.toggleFold) return
-    if (folded || collapsed) {
-      setFolded(false)
-      if (collapsed) props.onExpand()
-    } else setFolded(true)
-  }, [props.toggleFold?.nonce])
-  // The renderer reports tokens on hover but not on right-click, so remember the
-  // last one: the context menu opens where the pointer already is.
+    if (!file.isPartial && boxesOf(card).some((b) => !inHunk(file, placeBox(b, file)))) props.onWholeFile(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const host = useRef<HTMLDivElement>(null)
-  const hovered = useRef<{ line: number; col: number; symbol: string } | null>(null)
   // Where the last comment button was pressed, so shift-clicking a second one
   // covers everything between. Selecting line numbers works too, but it is a
   // gesture nobody discovers; this one is on the control you already clicked.
@@ -238,8 +216,7 @@ export const FileCard = memo(function FileCard(props: Props) {
       drag.current = null
       anchor.current = null
       cancelled.current = true
-      setSelection(null)
-      setSelBox(null)
+      dropRange()
       e.stopPropagation()
     }
     window.addEventListener('keydown', onKey, true)
@@ -252,6 +229,10 @@ export const FileCard = memo(function FileCard(props: Props) {
   const fileThreads = comments.filter((c) => c.lineNumber === 0)
   const threads = [...comments].sort((a, b) => a.lineNumber - b.lineNumber)
   const at = threads.findIndex((c) => c.id === props.currentComment)
+  // on lines between the hunks: without a word about them they look lost
+  const unshown = wholeFile ? [] : threads.filter((c) => !inHunk(file, c))
+  // with those whose code went with every line of its side
+  const fileBoxes = boxes.filter((b) => b.lineNumber === 0)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const stepComment = (d: 1 | -1) => {
     if (!threads.length) return
@@ -259,45 +240,68 @@ export const FileCard = memo(function FileCard(props: Props) {
     props.onGoComment(threads[i].id)
   }
 
-  // Jumping to a comment in a folded file has to open the file, or the jump
-  // lands on a one-line summary and the reviewer has to click to read anything.
-  // A jump also closes the picker: leaving it open over content that has just
+  // A jump closes the picker: leaving it open over content that has just
   // scrolled away makes it point at the wrong thing.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!props.reveal) return
-    setFolded(false)
-    setMenu(null)
-    if (props.reveal.whole) setWholeFile(true)
+    if (props.reveal) setMenu(null)
   }, [props.reveal?.nonce])
 
-  // Open a comment box where the keyboard cursor is, so commenting needs no mouse.
+  // The cursor stays marked, not only flashed: after n the eye has to find the
+  // line again, and c and h act on it. The renderer owns its rows and repaints
+  // them as they scroll, so the mark is a rule in its shadow root, not a class.
+  const cursorSide = props.cursorAt?.side
+  const cursorLine = props.cursorAt?.line
+  const cursorFrom = props.cursorAt?.from ?? cursorLine
   useEffect(() => {
-    if (commentAt) setPending(fromSelection(commentAt.at.side, commentAt.at.line))
-  }, [commentAt?.nonce])
-
-  /**
-   * A comment covers the selected lines when there is a selection, the way a
-   * GitLab or GitHub range comment does. Selecting is dragging or shift-clicking
-   * line numbers; with no selection it is just the one line.
-   */
-  function fromSelection(side: AnnotationSide, line: number, extend = false): Pending {
-    // Shift-clicking the button extends from the last one pressed.
-    if (extend && anchor.current && anchor.current.side === side && anchor.current.line !== line) {
-      const lo = Math.min(anchor.current.line, line)
-      const hi = Math.max(anchor.current.line, line)
-      return { side, lineNumber: hi, startLine: lo }
+    let frame = 0
+    let tries = 0
+    const paint = () => {
+      const sr = host.current?.querySelector('diffs-container')?.shadowRoot
+      if (!sr) return void (tries++ < 20 && (frame = requestAnimationFrame(paint)))
+      let style = sr.querySelector<HTMLStyleElement>('style[data-lods-cursor]')
+      if (!style) {
+        style = document.createElement('style')
+        style.dataset.lodsCursor = ''
+        sr.append(style)
+      }
+      if (!cursorLine) return void (style.textContent = '')
+      const [lo, hi] = [Math.min(cursorLine, cursorFrom!), Math.max(cursorLine, cursorFrom!)]
+      const rows = Array.from({ length: Math.min(hi - lo, 1000) + 1 }, (_, i) => lo + i).map((n) => cursorSide === 'deletions'
+        ? `[data-column-number="${n}"][data-line-type="change-deletion"], [data-deletions] [data-column-number="${n}"][data-line-type^="context"]`
+        // an unchanged row is on both sides in split view, under a number of its own on each
+        : `[data-column-number="${n}"][data-line-type="change-addition"], [data-column-number="${n}"][data-line-type^="context"]:not([data-deletions] *)`).join(',')
+      style.textContent = `:is(${rows}) { box-shadow: inset 3px 0 0 var(--accent, #0969da); background-color: color-mix(in srgb, var(--accent, #0969da) 22%, transparent) !important; color: var(--accent, #0969da) !important; font-weight: 700; }`
     }
-    if (!selection) return { side, lineNumber: line }
-    const lo = Math.min(selection.start, selection.end)
-    const hi = Math.max(selection.start, selection.end)
-    // Only treat it as a range when the clicked line belongs to the selection.
-    if (line < lo || line > hi || lo === hi) return { side, lineNumber: line }
-    return { side, lineNumber: hi, startLine: lo }
+    paint()
+    return () => cancelAnimationFrame(frame)
+  }, [cursorSide, cursorLine, cursorFrom, diffStyle, collapsed])
+
+  const dropMarks = () => {
+    setSelection(null)
+    setSelBox(null)
+    anchor.current = null
   }
 
-  const onLineClick = useEvent((l: OnDiffLineClickProps) =>
-    props.onCursor({ path: file.name, side: l.annotationSide, line: l.lineNumber }))
+  /** let go of a range picked for a comment, back to the one line the cursor is on */
+  const dropRange = useEvent(() => {
+    dropMarks()
+    const at = props.cursorAt
+    if (at?.from !== undefined && at.from !== at.line) props.onCursor({ ...at, from: at.line })
+  })
+
+  /** open the box for lines the pointer picked, and leave the cursor on them, so c means the same ones */
+  const comment = (p: Lines) => {
+    props.onCursor({ path: file.name, side: p.side, line: p.lineNumber, from: p.startLine ?? p.lineNumber })
+    openBox(card, file, p)
+  }
+
+  const onLineClick = useEvent((l: OnDiffLineClickProps) => {
+    const { lineNumber: line, annotationSide: side } = l
+    props.onCursor({ path: file.name, side, line, from: line })
+    // lines marked before are not the ones pointed at now
+    if (selection && (line < Math.min(selection.start, selection.end) || line > Math.max(selection.start, selection.end))) dropMarks()
+  })
 
   // Releasing a drag that covered several lines opens the comment there and
   // then: pressing in the gutter and dragging is the gesture people arrive
@@ -308,8 +312,10 @@ export const FileCard = memo(function FileCard(props: Props) {
     if (!range || range.start === range.end) return
     const lo = Math.min(range.start, range.end)
     const hi = Math.max(range.start, range.end)
-    anchor.current = { side: 'additions', line: hi }
-    setPending({ side: 'additions', lineNumber: hi, startLine: lo })
+    // the side the drag ended on: in split view a range of removed lines is on the old side
+    const side = range.endSide ?? range.side ?? 'additions'
+    anchor.current = { side, line: hi }
+    comment({ side, lineNumber: hi, startLine: lo })
   })
 
   // Fires on every row the drag crosses. With the selection driven from here
@@ -331,24 +337,41 @@ export const FileCard = memo(function FileCard(props: Props) {
     setSelBox(r ? { x: r.right + 8, y: r.bottom } : null)
   })
 
-  const onTokenClick = useEvent((p: OnTokenEventProps<'diff'>, e: MouseEvent) => {
-    if (p.side !== 'additions') return
+  /** the symbol under the pointer, with what a lookup needs to find its line in the working tree */
+  const tokenHere = (e: { clientX: number; clientY: number }, p?: OnTokenEventProps<'diff'>): TokenAt | null => {
     const at = tokenAtPoint(host.current, e.clientX, e.clientY)
-    props.onTokenClick(file.name, at?.line ?? p.lineNumber, at?.col ?? p.lineCharStart, at?.symbol ?? p.tokenText, e)
+      ?? (p?.side === 'additions' ? { line: p.lineNumber, col: p.lineCharStart, symbol: p.tokenText, side: p.side } : null)
+    if (!at) return null
+    return { path: file.name, line: at.line, col: at.col, symbol: at.symbol, removed: at.side === 'deletions', around: around(sideLines(file, 'additions').slice(1), at.line) }
+  }
+
+  const onTokenClick = useEvent((p: OnTokenEventProps<'diff'>, e: MouseEvent) => {
+    const at = tokenHere(e, p)
+    if (at) props.onTokenClick(at, e)
   })
 
   const onTokenEnter = useEvent((p: OnTokenEventProps<'diff'>, e: MouseEvent) => {
     // no hover card mid-drag: it lands under the pointer and the selection runs onto it
-    if (p.side !== 'additions' || e.buttons) return
-    const at = tokenAtPoint(host.current, e.clientX, e.clientY)
-    hovered.current = { line: at?.line ?? p.lineNumber, col: at?.col ?? p.lineCharStart, symbol: at?.symbol ?? p.tokenText }
-    props.onTokenEnter(file.name, hovered.current.line, hovered.current.col, p.tokenElement)
+    const at = e.buttons ? null : tokenHere(e, p)
+    // nor over a line still waiting for its colours, which is one token from end to end
+    if (at && p.tokenElement.hasAttribute('style')) props.onTokenEnter(at, p.tokenElement)
   })
 
-  const onTokenLeave = useEvent(() => {
-    hovered.current = null
-    props.onTokenLeave()
-  })
+  const onTokenLeave = useEvent(() => props.onTokenLeave())
+
+  // Rows drawn before their colours are kept by the renderer until the range of
+  // rows on screen changes. Folding every line in or out changes which lines
+  // those rows are, so it has to draw them again or it fails on ones it lacks.
+  const renderer = useRef<{ clearRenderCache: () => void } | null>(null)
+  const drawnWhole = useRef(wholeFile)
+  if (drawnWhole.current !== wholeFile) {
+    drawnWhole.current = wholeFile
+    renderer.current?.clearRenderCache()
+  }
+  const onPostRender = useCallback((el: HTMLElement, instance: unknown) => {
+    renderer.current = (instance as { hunksRenderer: { clearRenderCache: () => void } }).hunksRenderer
+    rowsPainted(el)
+  }, [])
 
   // One options object for as long as the settings hold. The renderer treats
   // any change here as "re-render the whole file", so rebuilding it per render
@@ -358,9 +381,8 @@ export const FileCard = memo(function FileCard(props: Props) {
     ...THEME,
     theme: props.codeTheme,
     diffStyle,
-    // the card draws its own header, sticky in its own CSS: one header for an
-    // open, folded or collapsed card alike, with the file's own comments under
-    // it rather than above it, where a header inside the renderer forced them.
+    overflow: props.wrapLines ? ('wrap' as const) : ('scroll' as const),
+    // the file names itself in the bar over the page, not in the renderer's own header
     disableFileHeader: true,
     expansionLineCount: 20,
     expandUnchanged: wholeFile,
@@ -370,6 +392,7 @@ export const FileCard = memo(function FileCard(props: Props) {
     enableLineSelection: true,
     themeType: props.themeType,
     unsafeCSS: UNSAFE_CSS,
+    onPostRender,
     onLineClick,
     onLineSelectionEnd,
     onLineSelectionChange,
@@ -377,8 +400,8 @@ export const FileCard = memo(function FileCard(props: Props) {
     onTokenClick,
     onTokenEnter,
     onTokenLeave,
-  }), [props.codeTheme, props.themeType, diffStyle, wholeFile,
-       onLineClick, onLineSelectionEnd, onLineSelectionChange, onLineSelected, onTokenClick, onTokenEnter, onTokenLeave])
+  }), [props.codeTheme, props.themeType, diffStyle, props.wrapLines, wholeFile,
+       onLineClick, onLineSelectionEnd, onLineSelectionChange, onLineSelected, onTokenClick, onTokenEnter, onTokenLeave, onPostRender])
 
   const inDiff = useMemo(() => {
     const shown = newSideLines(file)
@@ -409,7 +432,7 @@ export const FileCard = memo(function FileCard(props: Props) {
       Array.from({ length: s.rows.count }, (_, i) => `[data-line-index^="${s.rows.from + i},"]`))
     // a line number names a row only together with its side: unified view prints
     // both sides in one gutter, split view prints the old numbers in its own column
-    const noted = comments.filter((c) => c.lineNumber > 0 && c.status !== 'resolved').flatMap((c) =>
+    const noted = comments.filter((c) => c.lineNumber > 0 && c.status !== 'resolved' && !c.outdated).flatMap((c) =>
       Array.from({ length: Math.min(c.lineNumber - (c.startLine ?? c.lineNumber), 500) + 1 }, (_, i) => {
         const n = `[data-column-number="${c.lineNumber - i}"]`
         return c.side === 'deletions'
@@ -431,7 +454,7 @@ export const FileCard = memo(function FileCard(props: Props) {
   const annotations = useMemo(() => [
     ...comments.filter((c) => c.lineNumber > 0).map((c) => ({ side: c.side, lineNumber: c.lineNumber, metadata: c as Anno })),
     ...inDiff.map((d) => ({ side: 'additions' as const, lineNumber: d.line, metadata: { diag: d } as Anno })),
-    ...(pending ? [{ side: pending.side, lineNumber: pending.lineNumber, metadata: { pending } as Anno }] : []),
+    ...boxes.filter((b) => b.lineNumber > 0).map((box) => ({ side: box.side, lineNumber: box.lineNumber, metadata: { box } as Anno })),
     // the tick closes its hunk, under the last row; whether it is ticked is read
     // when it is drawn, so ticking one does not rebuild the rows
     // split view reads left to right, so there the tick goes under the old side
@@ -441,7 +464,7 @@ export const FileCard = memo(function FileCard(props: Props) {
       const at = left ? { side: 'deletions' as const, line: s.deletions.to } : s.anchor
       return { side: at.side, lineNumber: at.line, metadata: { hunk: s.key, nth: i + 1 } as Anno }
     }),
-  ] as DiffLineAnnotation<Anno>[], [comments, inDiff, pending, spans, diffStyle])
+  ] as DiffLineAnnotation<Anno>[], [comments, inDiff, boxes, spans, diffStyle])
 
   // Only offered once the whole-file diff has loaded; a hunk-only diff has no
   // unchanged lines to show.
@@ -449,24 +472,7 @@ export const FileCard = memo(function FileCard(props: Props) {
 
   const stat = useMemo(() => diffStat(file), [file])
 
-  // clicking a closed card's header opens it again, whatever closed it: folded
-  // first, then the size guard, one step a click, as the one-line row did.
-  const closed = collapsed || folded
-  const toggleOpen = () => {
-    if (!closed) setFolded(true)
-    else if (folded) setFolded(false)
-    else props.onExpand()
-  }
-  // a click on the header's empty space opens or folds the card, like clicking
-  // a GitLab file header; a drag that selected part of the path to copy it is
-  // not a click on the header
-  const onHeadClick = (e: ReactMouseEvent) => {
-    if ((e.target as Element).closest(HEAD_CONTROLS)) return
-    if (window.getSelection()?.toString()) return
-    toggleOpen()
-  }
-
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<false | 'ok' | 'failed'>(false)
   useEffect(() => {
     if (!copied) return
     const t = setTimeout(() => setCopied(false), 1200)
@@ -476,25 +482,9 @@ export const FileCard = memo(function FileCard(props: Props) {
   // the directory reads as context and the file name as the subject
   const slash = file.name.lastIndexOf('/') + 1
 
-  // one header for every state of the card: open, folded once viewed, or
-  // collapsed for its size. Only the caret and the actions that need the code
-  // on screen change between them.
   const head = (
-    <div
-      className={`file-head${closed ? ' is-closed' : ''}${viewed ? ' is-viewed' : ''}${menu ? ' has-menu' : ''}`}
-      onClick={onHeadClick}
-      title={closed ? 'Click to expand' : undefined}
-    >
-      <IconButton
-        className="file-fold"
-        icon={closed ? Icon.caretRight : Icon.caretDown}
-        size={14}
-        label={closed ? 'Expand file  (x)' : 'Collapse file  (x)'}
-        aria-expanded={!closed}
-        onClick={toggleOpen}
-      />
-      <StatusBadge type={file.type} />
-      <span className="file-path mono" title={file.prevName ? `${file.prevName} → ${file.name}` : file.name}>
+    <div className="file-head">
+      <span role="heading" aria-level={1} className="file-path mono" title={file.prevName ? `${file.prevName} → ${file.name}` : file.name}>
         {file.prevName && (
           <>
             <span className="file-prev"><bdi>{file.prevName}</bdi></span>
@@ -504,20 +494,17 @@ export const FileCard = memo(function FileCard(props: Props) {
         {slash > 0 && <span className="file-dir"><bdi>{file.name.slice(0, slash)}</bdi></span>}
         <span className="file-base">{file.name.slice(slash)}</span>
       </span>
+      <StatusWord type={file.type} />
+      {/* how big a change is, is half of deciding how to read it */}
+      {file.hunks.length > 0 && <DiffStat add={stat.add} del={stat.del} />}
       <IconButton
         className="file-copy sm"
-        icon={copied ? Icon.check : Icon.copy}
+        icon={copied === 'ok' ? Icon.check : copied === 'failed' ? Icon.warning : Icon.copy}
         size={14}
-        label={copied ? 'Copied' : 'Copy path'}
-        onClick={() => void navigator.clipboard?.writeText(file.name).then(() => setCopied(true), () => {})}
+        label={copied === 'ok' ? 'Copied' : copied === 'failed' ? 'Could not copy: the browser refused' : 'Copy path'}
+        onClick={() => void navigator.clipboard?.writeText(file.name).then(() => setCopied('ok'), () => setCopied('failed'))}
       />
       <span className="file-gap" />
-      {collapsed && !folded && (
-        <>
-          <span className="file-note">{changedLines.toLocaleString()} changed lines, collapsed to keep the review fast</span>
-          <button type="button" className="file-show" onClick={props.onExpand}>Show anyway</button>
-        </>
-      )}
       {inDiff.length > 0 && (
         <span className={`diag-count ${errors ? 'err' : 'warn'}`} title={inDiff.map((d) => `L${d.line}: ${d.message}`).join('\n')}>
           <Icon.warning size={13} aria-hidden="true" />
@@ -574,42 +561,37 @@ export const FileCard = memo(function FileCard(props: Props) {
           )}
         </span>
       ) : null}
-      {/* how big a change is, is half of deciding whether to open it */}
-      <DiffStat add={stat.add} del={stat.del} blocks />
-      <span className="file-sep" aria-hidden="true" />
-      {!closed && (
+      {!collapsed && (
         <IconButton
           icon={Icon.commentFile}
           label="Comment on this file as a whole"
           data-action="comment-file"
-          onClick={() => setFileDraft(true)}
+          onClick={() => openBox(card, file, { side: 'additions', lineNumber: 0 })}
         />
       )}
-      {!closed && canExpand && (
+      {!collapsed && canExpand && (
         <IconButton
           icon={wholeFile ? Icon.changesOnly : Icon.wholeFile}
           label={wholeFile ? 'Show only the changes and their context' : 'Show every line of this file'}
-          onClick={() => setWholeFile((v) => !v)}
+          onClick={() => props.onWholeFile(!wholeFile)}
         />
       )}
-      <button
-        type="button"
-        className={`file-viewed${viewed ? ' good' : ''}`}
-        aria-pressed={viewed}
-        aria-label={`Mark ${file.name} viewed  (v)`}
-        title={viewed ? 'Viewed. Click to take the tick away  (v)' : 'Mark this file viewed  (v)'}
-        onClick={props.onToggleViewed}
-      >
-        {viewed ? <Icon.viewed size={15} weight="fill" aria-hidden="true" /> : <span className="viewed-box" aria-hidden="true" />}
-        <span className="viewed-word">Viewed</span>
-      </button>
     </div>
   )
+  const named = props.headSlot && createPortal(head, props.headSlot)
 
-  if (closed) {
+  // too big to open unasked, or a lockfile: the page says so and offers it
+  if (collapsed) {
     return (
-      <div className={`file ${collapsed ? 'is-collapsed' : 'is-folded'}`} id={`file-${file.name}`}>
-        {head}
+      <div className="file is-collapsed" id={`file-${file.name}`}>
+        {named}
+        <div className="file-held">
+          <strong>{isLockfile(file.name) ? 'This is a lockfile' : 'This is a large change'}</strong>
+          <p>{changedLines.toLocaleString()} changed lines, not shown to keep the review fast.</p>
+          {/* what was started here is kept: say so, or it reads as thrown away */}
+          {boxes.length > 0 && <p>A comment you started here is kept.</p>}
+          <button type="button" onClick={props.onExpand}>Show it anyway <kbd>x</kbd></button>
+        </div>
       </div>
     )
   }
@@ -620,32 +602,45 @@ export const FileCard = memo(function FileCard(props: Props) {
       id={`file-${file.name}`}
       data-whole={wholeFile || undefined}
       onContextMenu={(e) => {
-        const at = tokenAtPoint(host.current, e.clientX, e.clientY)
+        const at = tokenHere(e)
         if (!at) return // not over a symbol: leave the browser's own menu alone
         e.preventDefault()
-        props.onTokenMenu({ path: file.name, line: at.line, col: at.col, symbol: at.symbol, x: e.clientX, y: e.clientY })
+        props.onTokenMenu({ ...at, x: e.clientX, y: e.clientY })
       }}
     >
-      {head}
-      {(fileThreads.length > 0 || fileDraft) && (
+      {named}
+      {(fileThreads.length > 0 || fileBoxes.length > 0 || unshown.length > 0) && (
         <div className="file-notes">
+          {unshown.length > 0 && (
+            <button type="button" className="file-unshown" onClick={() => props.onGoComment((unshown.find((c) => c.status !== 'resolved') ?? unshown[0]).id)}>
+              <Icon.comment size={14} aria-hidden="true" />
+              {unshown.length === 1 ? '1 comment sits' : `${unshown.length} comments sit`} on lines not shown here
+              <span className="linkish">Show</span>
+            </button>
+          )}
           {fileThreads.map((c) => (
-            <Thread key={c.id} comment={c} onUpdate={props.onUpdate} onReply={props.onReply} onDelete={props.onDelete} />
+            <Thread key={c.id} comment={c} current={c.id === props.currentComment} onUpdate={props.onUpdate} onReply={props.onReply} onDelete={props.onDelete} />
           ))}
-          {fileDraft && (
+          {fileBoxes.map((b) => (
             <CommentBox
+              key={b.id}
+              draftKey={draftOf(card, b.id)}
               heading={`Comment on ${file.name}`}
               placeholder="Comment on the whole file…"
               submitLabel="Comment"
               onSubmit={(body) => {
-                props.onAdd({ filePath: file.name, side: 'additions', lineNumber: 0, lineContent: '', body })
-                setFileDraft(false)
+                // on the lines it was opened on, so the thread says which code it was about
+                const { side, lineNumber, startLine, lineContent, context } = kept.find((k) => k.id === b.id) ?? b
+                return sendBox(card, b.id, props.onAdd({ filePath: file.name, side, lineNumber, startLine, lineContent, context, body }))
               }}
-              onCancel={() => setFileDraft(false)}
+              onCancel={() => closeBox(card, b.id)}
             />
-          )}
+          ))}
         </div>
       )}
+      {file.hunks.length === 0 ? (
+        <NoText file={file} bytes={props.largeBytes} onOpen={props.onOpenWhole} />
+      ) : (
       <div
         ref={host}
         // pressing starts a selection or a click: a hover card open from before is in the way of both
@@ -686,7 +681,7 @@ export const FileCard = memo(function FileCard(props: Props) {
                 const lo = Math.min(d.from, d.to)
                 const hi = Math.max(d.from, d.to)
                 anchor.current = { side: d.side, line: hi }
-                setPending(lo === hi ? { side: d.side, lineNumber: hi } : { side: d.side, lineNumber: hi, startLine: lo })
+                comment(lo === hi ? { side: d.side, lineNumber: hi } : { side: d.side, lineNumber: hi, startLine: lo })
               }}
             >
               <Icon.comment size={14} weight="bold" aria-hidden="true" />
@@ -694,34 +689,32 @@ export const FileCard = memo(function FileCard(props: Props) {
           )}
           renderAnnotation={(a) => {
             const m = a.metadata
-            if ('pending' in m) {
-              const pen = m.pending
-              const span = pen.startLine ? `lines ${pen.startLine}–${pen.lineNumber}` : `line ${pen.lineNumber}`
+            if ('box' in m) {
+              const { box } = m
               return (
                 <CommentBox
-                  heading={`Comment on ${span}`}
+                  key={box.id}
+                  draftKey={draftOf(card, box.id)}
+                  heading={`Comment on ${where(box)}`}
                   placeholder="What should change here?"
                   submitLabel="Comment"
                   onSubmit={(body) => {
-                    props.onAdd({
+                    dropRange()
+                    return sendBox(card, box.id, props.onAdd({
                       filePath: file.name,
-                      side: pen.side,
-                      lineNumber: pen.lineNumber,
-                      startLine: pen.startLine,
-                      lineContent: lineContent(file, pen.side, pen.startLine ?? pen.lineNumber, pen.lineNumber),
+                      side: box.side,
+                      lineNumber: box.lineNumber,
+                      startLine: box.startLine,
+                      // the code it was written about, even if that has been rewritten since
+                      ...(box.context ? { lineContent: box.lineContent, context: box.context } : quoteOf(file, box)),
                       body,
-                    })
-                    setPending(null)
-                    setSelection(null)
-                    anchor.current = null
+                    }))
                   }}
                   // Cancelling drops the range too: the box opened straight out
                   // of the drag, so one Escape should undo the whole gesture.
                   onCancel={() => {
-                    setPending(null)
-                    setSelection(null)
-                    setSelBox(null)
-                    anchor.current = null
+                    closeBox(card, box.id)
+                    dropRange()
                   }}
                 />
               )
@@ -734,7 +727,7 @@ export const FileCard = memo(function FileCard(props: Props) {
                     className={`hunk-tick${ticked.has(m.hunk) ? ' good' : ''}`}
                     aria-pressed={ticked.has(m.hunk)}
                     aria-label={`Hunk ${m.nth} of ${spans.length} in ${file.name} viewed`}
-                    title={ticked.has(m.hunk) ? 'Viewed. Click to take the tick away  (h)' : 'Mark this hunk viewed and dim it  (h)'}
+                    title={ticked.has(m.hunk) ? 'Viewed. Click to take the tick away' : 'Mark this hunk viewed and dim it  (h)'}
                     onClick={() => props.onToggleHunk(m.hunk)}
                   >
                     <Icon.check size={12} weight="bold" aria-hidden="true" />
@@ -752,18 +745,20 @@ export const FileCard = memo(function FileCard(props: Props) {
                 </div>
               )
             }
-            return <Thread comment={m} onUpdate={props.onUpdate} onReply={props.onReply} onDelete={props.onDelete} />
+            // keyed: the renderer keys these by position, and a thread must not take over another's open box
+            return <Thread key={m.id} comment={m} current={m.id === props.currentComment} onUpdate={props.onUpdate} onReply={props.onReply} onDelete={props.onDelete} />
           }}
         />
       </div>
-      {selection && selBox && !pending && selection.start !== selection.end && (
+      )}
+      {selection && selBox && !boxes.length && selection.start !== selection.end && (
         <button
           className="range-comment"
           style={{ left: selBox.x, top: selBox.y }}
           onClick={() => {
             const lo = Math.min(selection.start, selection.end)
             const hi = Math.max(selection.start, selection.end)
-            setPending({ side: 'additions', lineNumber: hi, startLine: lo })
+            comment({ side: selection.endSide ?? selection.side ?? 'additions', lineNumber: hi, startLine: lo })
           }}
         >
           <Icon.comment size={14} aria-hidden="true" />

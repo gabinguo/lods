@@ -1,10 +1,21 @@
-import type { Blame, Comment, Meta, Patchset } from '../types'
+import type { AskContext, AskEvent, AskModel, Blame, Comment, Meta, Patchset } from '../types'
 import type { Scope } from './scope'
 
+/** the server answered, and refused: `message` is its own reason */
+export class Refused extends Error {}
 const json = async <T>(r: Response): Promise<T> => {
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
-  return r.json()
+  if (r.ok) return r.json()
+  const said = await r.text()
+  let reason = said
+  try {
+    reason = JSON.parse(said).error ?? said
+  } catch {
+    // not JSON: the text is the reason
+  }
+  throw new Refused(reason || `the server answered ${r.status}`)
 }
+/** what went wrong, in words fit for the page */
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^fatal: /, '')
 const send = (method: string, url: string, body?: unknown) =>
   fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
 
@@ -33,10 +44,37 @@ export type Versions = { old: string; new: string } | null
 
 const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
 
+/** Ask Claude Code about the review; `on` hears each step of the answer as it arrives. Resolves when it ends. */
+async function ask(body: { question: string; session?: string; commit: string; context?: AskContext; model?: string }, signal: AbortSignal, on: (e: AskEvent) => void) {
+  const r = await fetch('/api/ask', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!r.ok) {
+    const said = await r.json().catch(() => null)
+    throw new Error(said?.error ?? `the server answered ${r.status}`)
+  }
+  const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  let ended = false
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    const lines = (rest + value).split('\n')
+    rest = lines.pop()!
+    for (const l of lines) {
+      if (!l.startsWith('data: ')) continue
+      const e = JSON.parse(l.slice(6)) as AskEvent
+      if (e.type === 'done' || e.type === 'error') ended = true
+      on(e)
+    }
+  }
+  if (!ended) throw new Error('the answer was cut short: is lods still running?')
+}
+
 export const api = {
+  ask,
+  askModels: () => fetch('/api/ask/models').then(json<AskModel[]>),
   // undefined: unchanged since the last answer
   meta: () => polled<Meta>('/api/meta'),
-  diff: (commit: string) => polled<{ patch: string }>(diffUrl(commit)),
+  diff: (commit: string) => polled<{ patch: string; large?: Record<string, number> }>(diffUrl(commit)),
   comments: () => polled<Comment[]>('/api/comments'),
   // `review` is the branch the server has checked out, not something a client
   // gets to choose; same for the fields below it.
@@ -51,17 +89,20 @@ export const api = {
   /** Both versions of many files at once, in the order asked; null for one the server would not read. */
   fileVersionsMany: (files: { path: string; oldOid: string; newOid: string }[], commit: string) =>
     send('POST', '/api/file-versions', { files, commit }).then(json<{ files: Versions[] }>).then((r) => r.files),
+  /** every file of the project, changed or not */
+  projectFiles: () => fetch('/api/files').then(json<string[]>),
   scope: () => fetch('/api/scope').then(json<Scope>),
   setScope: (s: Scope) => send('PUT', '/api/scope', s).then(json<Scope>),
   viewed: () => fetch('/api/viewed').then(json<Record<string, string[]>>),
-  setViewed: (view: string, files: string[]) => send('PUT', '/api/viewed', { view, files }).then(json<Record<string, string[]>>),
+  setViewed: (view: string, files: Record<string, string | null>) => send('PUT', '/api/viewed', { view, files }).then(json<Record<string, string[]>>),
   viewedHunks: () => fetch('/api/viewed-hunks').then(json<Record<string, Record<string, string[]>>>),
   setViewedHunks: (view: string, files: Record<string, string[]>) =>
     send('PUT', '/api/viewed-hunks', { view, files }).then(json<Record<string, Record<string, string[]>>>),
   prefs: () => fetch('/api/prefs').then(json<Record<string, unknown>>),
   setPrefs: (p: Record<string, unknown>) => send('PUT', '/api/prefs', p).then(json<Record<string, unknown>>),
   setBase: (base: string | null) => send('PUT', '/api/base', { base }).then(json<{ base: string | null }>),
-  markRound: () => send('POST', '/api/patchsets').then(json<Patchset>),
+  // `same`: the worktree is as it was at the latest round, which comes back instead of a new one
+  markRound: () => send('POST', '/api/patchsets').then(json<Patchset & { same?: true }>),
   blame: (path: string, line: number, side: string, commit: string) =>
     fetch(`/api/blame?${q({ path, line, side, commit })}`).then(json<Blame | null>),
   submitReview: () => send('POST', '/api/review/submit').then(json<{ published: number }>),
@@ -77,3 +118,10 @@ export const lang = {
   diagnostics: (path: string) => fetch(`/api/lang/diagnostics?${q({ path })}`).then(json<Diagnostic[]>),
   file: (path: string) => fetch(`/api/file?${q({ path })}`).then(json<{ path: string; text: string }>),
 }
+
+/**
+ * A poll runs whether or not anything changed, and a fresh array from the server
+ * is always a new reference: storing it re-renders the page, which the diff
+ * renderer repaints. Keep the old value when the data is equal and React skips it.
+ */
+export const unchanged = <T>(next: T) => (prev: T | null): T => (JSON.stringify(prev) === JSON.stringify(next) ? (prev as T) : next)

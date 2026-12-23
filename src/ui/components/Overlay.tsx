@@ -42,6 +42,9 @@ export function Overlay({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
+      // a comment box inside the dialog answers Escape itself (cancel, or ask
+      // before throwing text away): the dialog must not close over it
+      if ((e.target as Element | null)?.closest?.('.comment-box')) return
       e.stopPropagation()
       close.current()
     }

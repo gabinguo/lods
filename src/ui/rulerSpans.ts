@@ -29,6 +29,37 @@ export function changeSpans(file: FileDiffMetadata): Span[] {
   return out
 }
 
+/** One change: its first line, and the lines it covers on each side it touches. */
+export interface Change { side: SelectionSide; line: number; runs: { side: SelectionSide; from: number; to: number }[] }
+
+/**
+ * Every change with its first line, in reading order: where n and p stop. A change
+ * that replaces lines starts at the first one it removes, which is its top row.
+ * In split view both sides start on that row, and it is the new one c is about.
+ */
+export function changeBlocks(file: FileDiffMetadata, split = false): Change[] {
+  const out: Change[] = []
+  for (const h of file.hunks) {
+    let a = h.additionStart
+    let d = h.deletionStart
+    for (const c of h.hunkContent) {
+      if (c.type === 'context') {
+        a += c.lines
+        d += c.lines
+        continue
+      }
+      const runs: Change['runs'] = []
+      if (c.deletions) runs.push({ side: 'deletions', from: d, to: d + c.deletions - 1 })
+      if (c.additions) runs.push({ side: 'additions', from: a, to: a + c.additions - 1 })
+      const first = split ? runs[runs.length - 1] : runs[0]
+      out.push({ side: first.side, line: first.from, runs })
+      a += c.additions
+      d += c.deletions
+    }
+  }
+  return out
+}
+
 /** Line number of each entry in one side's line array: a partial diff holds only its hunks' lines. */
 export function lineNumbers(file: FileDiffMetadata, side: SelectionSide): number[] {
   const lines = side === 'additions' ? file.additionLines : file.deletionLines

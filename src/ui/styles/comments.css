@@ -1,17 +1,19 @@
 /* comments: the comment box, threads and the Markdown inside them, the per-file comment picker and the orphaned thread */
 /* A thread and the box that starts one are the same raised card: a step off
    the code's own surface, so a comment is found by scanning, not by reading.
-   Each is built of bands (head, messages, foot) that carry their own padding. */
-.comment-box, .thread { margin: 8px 12px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden;
+   Both stop at a comfortable line length instead of running the width of the code. */
+.comment-box, .thread { max-width: 680px; box-sizing: border-box; margin: 10px 16px 12px; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden;
   background: var(--bg); font-family: var(--sans); box-shadow: var(--shadow); }
 
 /* ---- the comment box ---- */
 /* a new comment is the one thing on screen waiting on you */
 .comment-box { border-color: var(--accent); transition: box-shadow .12s ease; }
-/* the field inside has no edge of its own, so the card wears its focus */
-.comment-box:focus-within { box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
-.comment-box-head { display: flex; align-items: center; gap: var(--s2); height: 38px; box-sizing: border-box; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); }
-.comment-box-heading { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: var(--dim); }
+/* the field inside has no edge of its own, so the card wears its focus. Not :focus-within: Chrome
+   drops it when the renderer draws the card's row again around the field, and :focus holds */
+.comment-box:has(:focus) { box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+/* too narrow for both, the place it attaches to keeps a line of its own */
+.comment-box-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--s2); min-height: 38px; box-sizing: border-box; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--line); }
+.comment-box-heading { flex: 1 0 auto; max-width: 100%; overflow-wrap: anywhere; font-size: var(--t-sm); color: var(--dim); }
 .comment-box-heading .mono { color: var(--fg); }
 .comment-box-tabs { flex: none; }
 /* three lines to start, growing with what is written to about twelve; the corner still sets it by hand */
@@ -29,30 +31,37 @@
 .comment-box-md { gap: 6px; margin-right: var(--s2); cursor: default; }
 .comment-box-keys { gap: 6px; }
 .comment-box-keys kbd + kbd { margin-left: -2px; }
+.comment-box-warn { color: var(--del-ink); }
 .comment-box-actions { display: inline-flex; align-items: center; gap: var(--s1); margin-left: auto; }
 .comment-box-actions button, .thread-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; white-space: nowrap; }
 
 /* ---- threads ---- */
-/* 38px on one line; a thread squeezed into half of a narrow split view wraps its tools under the rest rather than cut them off */
-.thread-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--s2); min-height: 38px; box-sizing: border-box; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--line); }
+/* 38px on one line; always-shown tools (a touch screen) wrap under the rest rather than being cut off */
+.thread-head { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--s2); min-height: 38px; box-sizing: border-box; padding: 8px 8px 0 12px; }
 .thread-author { font-size: var(--t-sm); font-weight: 600; white-space: nowrap; }
 .thread-age { font-size: var(--t-xs); color: var(--faint); white-space: nowrap; }
 .thread-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--t-xs); color: var(--dim); }
 .thread-tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+/* the tools wait until the thread is reached for */
+@media (hover: hover) {
+  /* laid over the end of the row, so they hold no room while they cannot be seen */
+  .thread-tools { position: absolute; top: 5px; right: 8px; padding-left: var(--s2); background: var(--bg); opacity: 0; transition: opacity .12s ease; }
+  .thread:is(:hover, :focus-within) .thread-tools { opacity: 1; }
+}
 /* the two answers a tool gives in words: the copy landed, and the second click a delete asks for */
 .thread-tools .thread-said { box-shadow: none; display: inline-flex; align-items: center; gap: 5px; height: var(--h); padding: 0 var(--s2); font-size: var(--t-sm); font-weight: 550; white-space: nowrap; }
 .thread-tools .thread-copied { border-color: transparent; background: none; color: var(--add); }
 .thread-tools .thread-confirm { color: var(--del); box-shadow: var(--shadow); }
 .thread-tools .thread-delete:hover:not(:disabled) { color: var(--del-ink); background: var(--del-soft); }
-.thread .msg { padding: 10px 12px 12px; font-size: var(--t-md); line-height: 1.55; }
-.thread .msg + .msg { border-top: 1px solid var(--line); }
-.thread .reply { display: flex; gap: 10px; padding: 10px 12px; }
+/* every message hangs from its author's name, clear of the avatar */
+.thread .msg { padding: 0 12px 8px 40px; font-size: var(--t-md); line-height: 1.55; }
+.thread .reply { display: flex; gap: var(--s2); padding: 6px 12px 8px; }
 .reply-main { flex: 1; min-width: 0; }
 /* one line as tall as the avatar beside it, so name and initial share a centre */
 .thread .meta { font-size: var(--t-sm); line-height: 20px; }
 .thread .meta b { font-weight: 600; }
 .thread .reply .body { margin-top: 2px; }
-.thread-foot { padding: 8px 10px; border-top: 1px solid var(--line); background: var(--bg2); }
+.thread-foot { padding: 4px 12px 12px 40px; }
 .thread-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); }
 /* a button dressed as the field it turns into; too narrow for it and the buttons, they move to a line of their own */
 .thread-actions button.reply-field { flex: 1 1 150px; min-width: 0; padding: 0 10px; box-shadow: none; background: var(--bg); border-color: var(--line); color: var(--faint);
@@ -61,7 +70,7 @@ button.reply-field:hover:not(:disabled) { background: var(--bg); border-color: v
 button.reply-field:active:not(:disabled) { transform: none; }
 
 /* editing or replying happens inside the thread's card, so the box brings no card of its own */
-.thread .comment-box, .thread .comment-box:focus-within { margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.thread .comment-box, .thread .comment-box:has(:focus) { margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
 /* there it is a field again, standing where the Reply… button stood, and the focus ring is the field's */
 .thread .comment-box textarea { padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg);
   min-height: calc(3lh + 14px); transition: border-color .12s ease, box-shadow .12s ease; }
@@ -72,6 +81,17 @@ button.reply-field:active:not(:disabled) { transform: none; }
 .thread.draft { border-style: dashed; border-color: color-mix(in srgb, var(--mod) 60%, transparent); }
 .thread-note { margin: 0 0 var(--s2); font-size: var(--t-xs); color: var(--mod); }
 
+/* the thread ] landed on: r, e and Shift+R act on it */
+.thread.is-current { border-color: var(--accent); }
+/* while another comment is being written, the accent is on the card that has the keys */
+.file:has(.comment-box :focus) .thread.is-current:not(:has(:focus)) { border-color: var(--line-strong); }
+/* it takes the focus when its box closes; the border above already says which one it is */
+.thread:not(.collapsed):focus { outline: none; }
+
+/* what an outdated comment was about, since the line it sits on no longer says */
+.thread-code { margin: 6px 12px 8px 40px; padding: 6px 10px; max-height: 12lh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg2);
+  font-size: var(--t-sm); line-height: 1.5; color: var(--dim); }
+
 /* A comment folded down to one line: enough to know it is there, small enough
    to read past. */
 .thread.collapsed { display: flex; align-items: center; gap: var(--s2); height: 34px; box-sizing: border-box; padding: 0 10px; font-size: var(--t-sm); cursor: pointer;
@@ -80,6 +100,7 @@ button.reply-field:active:not(:disabled) { transform: none; }
 .thread-caret { flex: none; color: var(--faint); }
 .thread.collapsed .thread-where, .thread-replies { flex: none; }
 .thread.collapsed .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.thread.collapsed .thread-answer { color: var(--dim); }
 .thread-replies { color: var(--faint); white-space: nowrap; }
 
 /* Markdown in a comment. Lists live in the side bar's markup too, so every
@@ -128,4 +149,4 @@ button.reply-field:active:not(:disabled) { transform: none; }
 .orphan-note { margin: 0 0 var(--s3); color: var(--dim); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; }
 .orphan-code { margin: 0 0 var(--s3); padding: var(--s2) var(--s3); overflow: auto; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r);
   font-size: var(--t-sm); line-height: 1.5; color: var(--dim); }
-.orphan .thread { margin: 0; }
+.orphan .thread { max-width: none; margin: 0; }

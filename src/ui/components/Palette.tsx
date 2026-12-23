@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import type { IconProps } from '@phosphor-icons/react'
 import { Overlay } from './Overlay'
-import { score } from '../fuzzy'
+import { quickOpen, score, splitLine } from '../fuzzy'
 import { FileIcon } from '../fileIcon'
+import { ClaudeLogo } from './ClaudeLogo'
 import { Icon } from '../icons'
 
 export interface Command {
@@ -13,9 +14,14 @@ export interface Command {
 }
 
 interface Props {
+  /** the files under review */
   files: string[]
+  /** every file of the project; null until it has been asked for */
+  project: string[] | null
+  /** quick open was opened: the time to ask for them */
+  onOpen: () => void
   commands: Command[]
-  onFile: (path: string) => void
+  onFile: (path: string, line?: number) => void
 }
 
 type Glyph = ComponentType<IconProps>
@@ -28,12 +34,16 @@ const COMMAND_ICON: Record<string, Glyph> = {
   scope: Icon.scope,
   'scope-clear': Icon.scope,
   'viewed-all': Icon.viewed,
+  'next-unviewed': Icon.arrowRight,
+  'undo-viewed': Icon.reopen,
+  back: Icon.arrowLeft,
   'copy-agent': Icon.copy,
+  ask: ClaudeLogo,
+  wrap: Icon.enter,
   theme: Icon.themeSystem,
-  fold: Icon.collapseAll,
   side: Icon.explorer,
   explorer: Icon.explorer,
-  rounds: Icon.rounds,
+  project: Icon.project,
   allcomments: Icon.comments,
   settings: Icon.settings,
   help: Icon.keyboard,
@@ -45,8 +55,8 @@ const commandIcon = (c: Command): Glyph | undefined =>
 
 /** what each command acts on; the order inside a group is the order it lists in before you type */
 const GROUPS: [string, string[]][] = [
-  ['Review', ['finish', 'submit', 'round', 'scope', 'scope-clear', 'viewed-all', 'copy-agent']],
-  ['View', ['split', 'theme', 'fold', 'side', 'explorer', 'rounds', 'allcomments']],
+  ['Review', ['finish', 'submit', 'round', 'scope', 'scope-clear', 'viewed-all', 'next-unviewed', 'undo-viewed', 'back', 'copy-agent', 'ask']],
+  ['View', ['split', 'wrap', 'theme', 'side', 'explorer', 'project', 'allcomments']],
   ['App', ['settings', 'help']],
 ]
 
@@ -87,6 +97,8 @@ export function Palette(p: Props) {
   // set by the keyboard and by typing, so only they scroll the list; a row the
   // pointer moves onto is already where the reviewer is looking
   const reveal = useRef(false)
+  const opened = useRef(p.onOpen)
+  opened.current = p.onOpen
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -99,31 +111,41 @@ export function Palette(p: Props) {
       setQ(commands || e.shiftKey ? '>' : '')
       setSel(0)
       setOpen(true)
+      opened.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   const cmdMode = q.startsWith('>')
-  const term = cmdMode ? q.slice(1).trim() : q.trim()
+  const typed = cmdMode ? q.slice(1).trim() : q.trim()
+  const { q: term, line } = cmdMode ? { q: typed, line: undefined } : splitLine(typed)
+
+  const others = useMemo(() => {
+    const review = new Set(p.files)
+    return (p.project ?? []).filter((f) => !review.has(f))
+  }, [p.project, p.files])
 
   const groups = useMemo(() => {
-    const items: Row[] = cmdMode
-      ? p.commands
-          .map((c, i) => ({ c, i, at: placeOf(c.id) }))
-          .sort((a, b) => a.at.order - b.at.order || a.i - b.i)
-          .map(({ c, at }) => ({ key: c.id, label: c.label, keys: c.hint, icon: commandIcon(c), group: at.group, run: c.run }))
-      : p.files.map((f) => ({
-          key: f,
-          label: f.split('/').pop()!,
-          dir: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : undefined,
-          path: f,
-          group: 'Files',
-          run: () => p.onFile(f),
-        }))
-    // the matcher reads the label, then the folder of a file or the key of a command
+    const fileRow = (f: string, group: string): Row => ({
+      key: f,
+      label: f.split('/').pop()!,
+      dir: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : undefined,
+      path: f,
+      group,
+      run: () => p.onFile(f, line),
+    })
+    if (!cmdMode)
+      return quickOpen(p.files, others, term)
+        .filter((g) => g.paths.length > 0)
+        .map((g) => ({ name: g.group, rows: g.paths.map((f) => fileRow(f, g.group)) }))
+    const items: Row[] = p.commands
+      .map((c, i) => ({ c, i, at: placeOf(c.id) }))
+      .sort((a, b) => a.at.order - b.at.order || a.i - b.i)
+      .map(({ c, at }) => ({ key: c.id, label: c.label, keys: c.hint, icon: commandIcon(c), group: at.group, run: c.run }))
+    // the matcher reads the label, then the key
     const hits = items
-      .map((it) => ({ it, s: score(`${it.label} ${(cmdMode ? it.keys : it.dir) ?? ''}`, term) }))
+      .map((it) => ({ it, s: score(`${it.label} ${it.keys ?? ''}`, term) }))
       .filter((r) => r.s >= 0)
       .sort((a, b) => a.s - b.s)
       .slice(0, 40)
@@ -135,7 +157,7 @@ export function Palette(p: Props) {
       g.rows.push(it)
     }
     return out
-  }, [cmdMode, term, p.commands, p.files, p.onFile])
+  }, [cmdMode, term, line, p.commands, p.files, others, p.onFile])
 
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups])
 
@@ -190,7 +212,7 @@ export function Palette(p: Props) {
             </span>
           )}
         </div>
-        <div id="pal-list" className="pal-list" role="listbox" aria-label={cmdMode ? 'Commands' : 'Files in this review'}>
+        <div id="pal-list" className="pal-list" role="listbox" aria-label={cmdMode ? 'Commands' : 'Project files'}>
           {groups.map((g) => (
             <div key={g.name} role="group" aria-label={g.name}>
               <div className="pal-label" aria-hidden="true">

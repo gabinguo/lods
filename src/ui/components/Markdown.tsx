@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { CopyButton } from './ui'
 
 /**
  * The Markdown a review comment actually uses, and no more: code spans and
@@ -13,16 +14,23 @@ import type { ReactNode } from 'react'
  */
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g
 
-function inline(text: string): ReactNode[] {
+/** for a code span that names somewhere to go: how to get there, and a shorter name for it when there is one. `title` when it does not go to the diff */
+type Link = (code: string) => { go: () => void; label: string; title?: string } | undefined
+
+function inline(text: string, link?: Link): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   for (const m of text.matchAll(INLINE)) {
     if (m.index > last) out.push(text.slice(last, m.index))
     const t = m[0]
     const key = m.index
-    if (m[1]) out.push(<code key={key}>{t.slice(1, -1)}</code>)
-    else if (m[2]) out.push(<strong key={key}>{inline(t.slice(2, -2))}</strong>)
-    else if (m[3]) out.push(<em key={key}>{inline(t.slice(1, -1))}</em>)
+    if (m[1]) {
+      const full = t.slice(1, -1)
+      const to = link?.(full)
+      out.push(to ? <button key={key} type="button" className="code-link" title={to.title ?? `Go to ${full}`} onClick={to.go}><code>{to.label}</code></button> : <code key={key}>{full}</code>)
+    }
+    else if (m[2]) out.push(<strong key={key}>{inline(t.slice(2, -2), link)}</strong>)
+    else if (m[3]) out.push(<em key={key}>{inline(t.slice(1, -1), link)}</em>)
     else {
       const split = t.indexOf('](')
       out.push(<a key={key} href={t.slice(split + 2, -1)} target="_blank" rel="noreferrer noopener">{t.slice(1, split)}</a>)
@@ -67,16 +75,20 @@ function blocks(text: string): Block[] {
   return out.filter((b) => b.kind !== 'text' || b.lines.length > 0)
 }
 
-export function Markdown({ text, className = '' }: { text: string; className?: string }) {
+export function Markdown({ text, className = '', link, copyCode = false }: { text: string; className?: string; link?: Link; copyCode?: boolean }) {
   return (
     <div className={`md ${className}`}>
       {blocks(text).map((b, i) => {
-        if (b.kind === 'code') return <pre key={i}><code>{b.lines.join('\n')}</code></pre>
+        if (b.kind === 'code') {
+          const code = b.lines.join('\n')
+          const pre = <pre key={i}><code>{code}</code></pre>
+          return copyCode ? <div key={i} className="code-block">{pre}<CopyButton text={code} label="Copy this code" /></div> : pre
+        }
         if (b.kind === 'list') {
-          const items = b.items.map((it, j) => <li key={j}>{inline(it)}</li>)
+          const items = b.items.map((it, j) => <li key={j}>{inline(it, link)}</li>)
           return b.ordered ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>
         }
-        return <p key={i}>{inline(b.lines.join('\n'))}</p>
+        return <p key={i}>{inline(b.lines.join('\n'), link)}</p>
       })}
     </div>
   )

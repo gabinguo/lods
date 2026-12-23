@@ -24,6 +24,7 @@ import {
   CheckIcon,
   CheckCircleIcon,
   CircleHalfIcon,
+  CircleNotchIcon,
   CloudSlashIcon,
   CodeIcon,
   ColumnsIcon,
@@ -50,6 +51,7 @@ import {
   PaperPlaneRightIcon,
   PencilSimpleIcon,
   RowsIcon,
+  StopIcon,
   SunIcon,
   TrashIcon,
   WarningCircleIcon,
@@ -102,6 +104,10 @@ export const Icon = {
   trash: TrashIcon,
   markdown: MarkdownLogoIcon,
   submit: PaperPlaneRightIcon,
+  // asking Claude
+  send: ArrowUpIcon,
+  stop: StopIcon,
+  busy: CircleNotchIcon,
   // the review
   branch: GitBranchIcon,
   commit: GitCommitIcon,

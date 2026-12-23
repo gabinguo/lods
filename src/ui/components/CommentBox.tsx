@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { Markdown } from './Markdown'
+import { clearDraft, holding, holdKeys, isWanted, readDraft, registerBox, takeHeldKeys, writeDraft } from '../drafts'
 
 interface Props {
   /** what this comment will attach to, e.g. "Commenting on lines 121–127" */
@@ -8,7 +9,10 @@ interface Props {
   placeholder?: string
   initial?: string
   submitLabel?: string
-  onSubmit: (body: string) => void
+  /** where the unposted text is kept, so a rebuilt card or a reload gives it back, and the name others know this box by */
+  draftKey: string
+  /** a rejected promise means the save failed: the text is kept for the next try */
+  onSubmit: (body: string) => unknown
   onCancel: () => void
 }
 
@@ -29,15 +33,58 @@ function Heading({ text }: { text: string }) {
 // field-sizing grows the field in CSS; a browser without it gets the same from the effect below
 const SIZES_ITSELF = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content')
 
-export function CommentBox({ heading, placeholder, initial = '', submitLabel = 'Comment', onSubmit, onCancel }: Props) {
-  const [body, setBody] = useState(initial)
+export function CommentBox({ heading, placeholder, initial = '', submitLabel = 'Comment', draftKey, onSubmit, onCancel }: Props) {
+  const [body, setBodyState] = useState(() => readDraft(draftKey) || initial)
+  const setBody = (next: string) => {
+    setBodyState(next)
+    setDiscarding(false)
+    writeDraft(draftKey, next === initial ? '' : next)
+  }
+  // Escape and Cancel throw writing away with no undo: with text in the box,
+  // the first press asks and the second one discards
+  const [discarding, setDiscarding] = useState(false)
+  const dirty = body.trim() !== '' && body !== initial
   // the tabs sit in the head row, so only a box with a heading (a new comment) offers a preview
   const [tab, setTab] = useState<Tab>('write')
   // the preview keeps the height the text had, so flipping tabs does not make the card jump
   const [previewHeight, setPreviewHeight] = useState(0)
   const ref = useRef<HTMLTextAreaElement>(null)
   const id = useId()
-  useEffect(() => ref.current?.focus(), [])
+  // what was typed while the box was opening belongs at the end of it, or
+  // where the caret was when the box was drawn again under someone typing
+  const claim = (add = '', tries = 0) => {
+    const t = ref.current
+    if (!t) return
+    t.hidden = false
+    // a box whose row is not drawn yet cannot take the focus: what is typed stays held until it can
+    if (!t.offsetHeight && tries < 100) {
+      if (add) setBody(t.value + add)
+      return void setTimeout(() => isWanted(draftKey) && free() && claimRef.current('', tries + 1), 16)
+    }
+    const { typed, caret: [from, to] = [t.value.length, t.value.length] } = takeHeldKeys()
+    setTab('write')
+    t.focus()
+    t.setSelectionRange(from, to)
+    if (!typed && !add) return
+    t.setRangeText(add + typed, from, to, 'end')
+    setBody(t.value)
+  }
+  /** whether the focus may be taken: the reviewer is not typing somewhere else */
+  const free = () => holding() || !document.activeElement?.closest('input, textarea, select, [contenteditable]')
+  const claimRef = useRef(claim)
+  claimRef.current = claim
+  useEffect(() => {
+    // a box opened on purpose, or drawn again under someone typing in it, takes
+    // the focus; one a card brings back leaves the keys to the review
+    if (isWanted(draftKey) && free()) claimRef.current()
+    return registerBox(draftKey, (add) => claimRef.current(add))
+  }, [draftKey])
+  // posted or cancelled, as opposed to taken off the page with its card
+  const over = useRef(false)
+  useLayoutEffect(() => () => {
+    const t = ref.current
+    if (!over.current && t && t === document.activeElement) holdKeys(draftKey, [t.selectionStart, t.selectionEnd])
+  }, [draftKey])
 
   const sized = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -50,7 +97,21 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
     sized.current = t.offsetHeight
   }, [body, tab])
 
-  const submit = () => body.trim() && onSubmit(body.trim())
+  const submit = () => {
+    if (!body.trim()) return
+    over.current = true
+    Promise.resolve(onSubmit(body.trim())).then(
+      () => clearDraft(draftKey),
+      () => {}, // kept: the box comes back with it
+    )
+  }
+
+  const cancel = () => {
+    if (dirty && !discarding) return setDiscarding(true)
+    over.current = true
+    clearDraft(draftKey)
+    onCancel()
+  }
 
   const show = (next: Tab) => {
     if (next === tab) return
@@ -88,7 +149,7 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
         } else if (e.key === 'Escape') {
           // the cancel is all this key meant: not also the review's own Escape behind the box
           e.stopPropagation()
-          onCancel()
+          cancel()
         } else if (e.target !== ref.current && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
           // typing on a tab or a button here is typing meant for the comment: the
           // review's single-key shortcuts must not hear it, and S would submit the review
@@ -142,13 +203,19 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
           Markdown
         </span>
         {/* said here rather than in the placeholder, which is gone at the first keystroke */}
-        <span className="comment-box-keys">
-          <kbd>⇧</kbd>
-          <kbd>↵</kbd> post <kbd>Esc</kbd> cancel
-        </span>
+        {discarding ? (
+          <span className="comment-box-keys comment-box-warn" role="status">
+            <kbd>Esc</kbd> again to discard what you wrote
+          </span>
+        ) : (
+          <span className="comment-box-keys">
+            <kbd>⇧</kbd>
+            <kbd>↵</kbd> post <kbd>Esc</kbd> cancel
+          </span>
+        )}
         <span className="comment-box-actions">
-          <button type="button" className="ghost" onClick={onCancel}>
-            Cancel
+          <button type="button" className={discarding ? 'danger' : 'ghost'} onClick={cancel} onBlur={() => setDiscarding(false)}>
+            {discarding ? 'Discard' : 'Cancel'}
           </button>
           <button type="button" className="primary" disabled={!body.trim()} onClick={submit}>
             {submitLabel}

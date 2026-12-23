@@ -1,9 +1,10 @@
 import type { ComponentProps } from 'react'
-import type { Comment } from '../../types'
+import type { Placed } from '../anchor'
 import { Overlay } from './Overlay'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
 import { Icon } from '../icons'
+import { where } from '../where'
 
 type Handlers = Pick<ComponentProps<typeof Thread>, 'onUpdate' | 'onReply' | 'onDelete'>
 
@@ -12,7 +13,7 @@ type Handlers = Pick<ComponentProps<typeof Thread>, 'onUpdate' | 'onReply' | 'on
  * reviewer's work — it opens here, with the code it was written against, so
  * rewritten lines never swallow the thinking that went into them.
  */
-export function Orphan({ comment: orphan, onClose, onUpdate, onReply, onDelete }: { comment: Comment | null; onClose: () => void } & Handlers) {
+export function Orphan({ comment: orphan, onClose, onUpdate, onReply, onDelete }: { comment: Placed | null; onClose: () => void } & Handlers) {
   return (
     <Overlay open={!!orphan} onClose={onClose} label="Comment outside this diff" className="orphan">
       {orphan && (
@@ -25,14 +26,16 @@ export function Orphan({ comment: orphan, onClose, onUpdate, onReply, onDelete }
             <div className="orphan-where">
               <span className="mono">{orphan.filePath}</span>
               <span className="dim">
-                {orphan.lineNumber === 0 ? 'whole file' : `line ${orphan.startLine ? `${orphan.startLine}–${orphan.lineNumber}` : orphan.lineNumber}`}
+                {where(orphan)}
               </span>
             </div>
             <p className="orphan-note">
-              This line is not in the diff you are looking at: it was rewritten since, or sits outside the current base.
-              The thread is kept, with the code it was written against.
+              {orphan.outdated
+                ? 'The code this was written about has been changed or removed since. The thread is kept, with that code.'
+                : 'Its line is not part of the diff you are looking at. The thread is kept, with the code it was written about.'}
             </p>
-            {orphan.lineContent && <pre className="orphan-code mono">{orphan.lineContent}</pre>}
+            {/* an outdated thread shows its code itself */}
+            {orphan.lineContent && !orphan.outdated && <pre className="orphan-code mono">{orphan.lineContent}</pre>}
             <Thread
               comment={orphan}
               onUpdate={onUpdate}

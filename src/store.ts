@@ -5,7 +5,7 @@ import type { Comment, Patchset } from './types.js'
 /**
  * Comments persisted as a JSON file outside the repository (see state.ts), so
  * they survive restarts and can never be committed by accident.
- * ponytail: whole-file rewrite on every change; move to node:sqlite if reviews grow past a few thousand comments.
+ * shortcut: whole-file rewrite on every change; move to node:sqlite if reviews grow past a few thousand comments.
  */
 export class CommentStore {
   private comments: Comment[] = []

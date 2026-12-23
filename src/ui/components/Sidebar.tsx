@@ -1,25 +1,34 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
+import type { Placed } from '../anchor'
+import type { Unsent } from '../boxes'
+import { answer, waitsForYou, who } from '../replies'
 import { FileIcon } from '../fileIcon'
-import type { DiffStyle } from '../App'
 import { ago } from '../ago'
 import { diffStat } from '../diffStat'
 import { Icon } from '../icons'
 import type { ThemeChoice } from './theme'
-import { CommentCount, DiffStat, IconButton, ProgressRing, StatusBadge } from './ui'
+import { BasePicker, ViewPicker } from './Pickers'
+import { CommentCount, DiffStat, IconButton, ProgressRing, StatusWord } from './ui'
+import { ProjectTree } from './ProjectTree'
+import { where } from '../where'
+import { fileSize } from './NoText'
 
-/** Which panel the side bar is showing. VS Code's activity bar model: one rail
- *  of icons, one panel at a time, instead of four stacked lists competing for
- *  the same 300px. */
-export type View = 'files' | 'review' | 'comments'
+/** What the side bar lists: the files to read, every comment, or the whole project. */
+export type View = 'files' | 'comments' | 'project'
 
 interface Props {
   meta: Meta
   commit: string
+  /** commits read to the end, ticked in the view menu */
+  commitsRead: Set<string>
   onCommit: (sha: string) => void
+  /** what is left to read, then what is viewed: the order j and k walk */
   files: FileDiffMetadata[]
+  /** the whole review in scope, whatever the filter leaves listed */
   totalFiles: number
+  totalViewed: number
   active: string | null
   viewed: Set<string>
   /** files read part of the way: how many of their hunks are ticked */
@@ -28,36 +37,42 @@ interface Props {
   changedSinceViewed: Set<string>
   comments: Comment[]
   /** Every comment on the repository, including ones this view cannot render. */
-  allComments: Comment[]
+  allComments: Placed[]
   draftsTotal: number
   draftsHere: number
+  /** writing not posted yet, wherever it is */
+  unsent: Unsent[]
+  onUnsent: (u: Unsent) => void
   onFile: (path: string) => void
   /** Jump the review to one comment thread. */
   onComment: (id: string) => void
   /** copy comments as a prompt for a coding agent: the ones given, or every unresolved one */
   onCopyForAgent: (picked?: Comment[]) => void
-  /** no longer read here: the review bar carries the layout switch */
-  diffStyle: DiffStyle
-  onDiffStyle: (s: DiffStyle) => void
   theme: ThemeChoice
   onTheme: (t: ThemeChoice) => void
-  allFolded: boolean
-  onFoldAll: () => void
-  onMarkReviewed: () => void
-  onSubmitReview: () => void
   onBase: (base: string | null) => void
+  /** when the list of bases was last asked for, in ms */
+  askBase: number
+  /** files listed without their content, and their size in bytes */
+  large: Record<string, number>
   filter: string
   onFilter: (f: string) => void
+  /** when the filter field was last asked for, in ms */
+  findFile: number
   /** set while the review scope leaves files out */
   scope: { shown: number; of: number } | null
   onScope: () => void
   onSettings: () => void
+  onHelp: () => void
   view: View
   onView: (v: View) => void
-  /** Whether the panel beside the rail is showing at all (⌘B, or clicking the
-   *  icon of the panel already open). */
-  sideOpen: boolean
-  onSideOpen: (open: boolean) => void
+  /** every file of the project; null until it has been fetched */
+  project: string[] | null
+  /** the paths under review, which open as a diff */
+  changed: Set<string>
+  /** the project file on screen beside the diff, if one is */
+  reference: string | null
+  onProjectFile: (path: string) => void
 }
 
 const NEXT: Record<ThemeChoice, ThemeChoice> = { light: 'dark', dark: 'system', system: 'light' }
@@ -70,63 +85,13 @@ function ThemeToggle({ theme, onTheme }: { theme: ThemeChoice; onTheme: (t: Them
   const Glyph = THEME_ICON[theme]
   return (
     <button
-      className="theme-toggle"
+      className="icon-btn"
       onClick={() => onTheme(NEXT[theme])}
       title={`${THEME_LABEL[theme]}. Click for ${THEME_LABEL[NEXT[theme]].toLowerCase()}  ( t )`}
       aria-label={`Colour theme: ${THEME_LABEL[theme]}. Change`}
     >
-      <Glyph size={18} aria-hidden="true" />
+      <Glyph size={16} aria-hidden="true" />
     </button>
-  )
-}
-
-const VIEWS: { id: View; label: string; hint: string; icon: typeof Icon.explorer }[] = [
-  { id: 'files', label: 'Explorer', hint: 'Files in this review', icon: Icon.explorer },
-  { id: 'review', label: 'Rounds', hint: 'Review rounds and commits', icon: Icon.rounds },
-  { id: 'comments', label: 'Comments', hint: 'Every comment on this repository', icon: Icon.comments },
-]
-
-function ActivityBar({
-  view,
-  onView,
-  badge,
-  open,
-  theme,
-  onTheme,
-  onSettings,
-}: {
-  view: View
-  onView: (v: View) => void
-  badge: number
-  open: boolean
-  theme: ThemeChoice
-  onTheme: (t: ThemeChoice) => void
-  onSettings: () => void
-}) {
-  return (
-    <nav className="activity-bar" aria-label="Side bar panels">
-      {VIEWS.map(({ id, label, hint, icon: Glyph }) => (
-        <button
-          key={id}
-          className={open && view === id ? 'on' : ''}
-          onClick={() => onView(id)}
-          title={`${label} — ${hint}  ( ⌘B hides the panel )`}
-          aria-label={label}
-          aria-expanded={open && view === id}
-        >
-          <Glyph size={20} aria-hidden="true" />
-          {id === 'comments' && badge > 0 && <span className="act-badge">{badge > 99 ? '99+' : badge}</span>}
-        </button>
-      ))}
-      {/* Appearance and settings live at the foot of the rail, where the editor
-          keeps its own manage gear, rather than competing with the repo name. */}
-      <div className="act-foot">
-        <ThemeToggle theme={theme} onTheme={onTheme} />
-        <button onClick={onSettings} title="Settings  ( , )" aria-label="Settings">
-          <Icon.settings size={20} aria-hidden="true" />
-        </button>
-      </div>
-    </nav>
   )
 }
 
@@ -176,39 +141,39 @@ function Preview({ text }: { text: string }) {
   return <>{plain.split(/(`[^`]+`)/).map((s, i) => (i % 2 ? <code key={i}>{s.slice(1, -1)}</code> : s))}</>
 }
 
-interface Node {
-  dir: string
-  files: FileDiffMetadata[]
-}
-
-/** Group files by directory so long shared prefixes are written once. */
-function group(files: FileDiffMetadata[]): Node[] {
-  const map = new Map<string, FileDiffMetadata[]>()
-  for (const f of files) {
-    const i = f.name.lastIndexOf('/')
-    const dir = i === -1 ? '' : f.name.slice(0, i)
-    map.set(dir, [...(map.get(dir) ?? []), f])
-  }
-  return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dir, files]) => ({ dir, files }))
-}
-
 export function Sidebar(p: Props) {
   const { meta, commit, files, viewed, changedSinceViewed, comments, active, view } = p
-  const [pickBase, setPickBase] = useState(false)
-  const [shut, setShut] = useState<Set<string>>(new Set())
+  // viewed files are done with: listed under a line of their own, and out of the way on request
+  const [showViewed, setShowViewed] = useState(true)
+  // the filter takes room only while it is wanted
+  const [finding, setFinding] = useState(0)
   const filterRef = useRef<HTMLInputElement>(null)
-  const [filterFocused, setFilterFocused] = useState(false)
-  // keep the current file's row on screen as the diff scrolls past it
+  // keep the current file's row on screen as the review moves through the list
   useEffect(() => {
     document.querySelector('.sidebar li.file-row[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [active])
+  }, [active, view])
+  // cleared from elsewhere, an empty field nobody is typing in goes too
+  useEffect(() => {
+    if (!p.filter && document.activeElement !== filterRef.current) setFinding(0)
+  }, [p.filter])
+  // the / key asks for the field, sometimes before the side bar itself is there;
+  // an old request must not open it again each time the side bar comes back
+  useEffect(() => {
+    if (p.findFile > Date.now() - 1000) setFinding(p.findFile)
+  }, [p.findFile])
+  useEffect(() => {
+    if (finding) filterRef.current?.focus()
+  }, [finding])
   // The comments panel shows one side of the review at a time: what still needs
   // an answer, or what is settled. Mixed, the settled ones bury the open ones.
   const [showing, setShowing] = useState<'open' | 'resolved'>('open')
+  // what the commit on the page says it does: the reason its files are read together
+  const subject = meta.commits.find((c) => c.sha === commit)?.subject
   const openCount = useMemo(() => p.allComments.filter((c) => c.status !== 'resolved').length, [p.allComments])
+  const answered = useMemo(() => p.allComments.filter(waitsForYou).length, [p.allComments])
   // by file, then by line: the order the diff is read in
   const listed = useMemo(() => {
-    const byFile = new Map<string, Comment[]>()
+    const byFile = new Map<string, Placed[]>()
     for (const c of p.allComments) {
       if ((c.status === 'resolved') !== (showing === 'resolved')) continue
       byFile.set(c.filePath, [...(byFile.get(c.filePath) ?? []), c])
@@ -225,27 +190,31 @@ export function Sidebar(p: Props) {
     for (const list of m.values()) list.sort((a, b) => a.lineNumber - b.lineNumber)
     return m
   }, [comments])
-  const nodes = useMemo(() => group(files), [files])
-  const stats = useMemo(() => new Map(files.map((f) => [f.name, diffStat(f)])), [files])
-  // the count column is as wide as the widest count in the list, not as wide as
-  // a count could ever be: the comment counts beside it still line up, without
-  // a gap held open for a size no file here has. Sized in the counts' own
-  // monospace, plus the dot that marks a file changed since it was viewed.
-  const statWidth = useMemo(() => {
-    let widest = { ch: 2, px: 0, est: 0 }
-    for (const f of files) {
-      const { add, del } = stats.get(f.name)!
-      const ch = (add > 0 || del === 0 ? String(add).length + 1 : 0) + (del > 0 ? String(del).length + 1 : 0)
-      const px = (add > 0 && del > 0 ? 4 : 0) + (changedSinceViewed.has(f.name) ? 12 : 0)
-      // a ch of 11px monospace is about 6.6px: close enough to pick the widest row
-      const est = ch * 6.6 + px
-      if (est > widest.est) widest = { ch, px, est }
-    }
-    return `calc(${widest.ch}ch + ${widest.px}px)`
-  }, [files, stats, changedSinceViewed])
+  const todo = files.filter((f) => !viewed.has(f.name))
+  const done = files.filter((f) => viewed.has(f.name))
+  // the list is one stop for Tab, on the file being read; the arrows move between its rows
+  const listedFiles = showViewed ? files : todo
+  const stop = (listedFiles.find((f) => f.name === active) ?? listedFiles[0])?.name
+  const onRowKey = (e: KeyboardEvent<HTMLElement>) => {
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.file-row')]
+    const i = rows.indexOf(e.target as HTMLElement)
+    const next = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null
+    if (i < 0 || next === null || e.metaKey || e.ctrlKey || e.altKey) return
+    e.preventDefault()
+    rows[next]?.focus()
+  }
+  // Enter in the filter keeps the file it found and goes to it; the arrows try the others
+  const onFilterKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return
+    if (e.key === 'Escape') return void (e.currentTarget.blur(), p.onFilter(''), setFinding(0))
+    const i = listedFiles.findIndex((f) => f.name === active)
+    const to = e.key === 'Enter' ? active : e.key === 'ArrowDown' ? listedFiles[i + 1]?.name : e.key === 'ArrowUp' ? listedFiles[i - 1]?.name : undefined
+    if (!to) return
+    e.preventDefault()
+    if (e.key === 'Enter') e.currentTarget.blur()
+    p.onFile(to)
+  }
   const changedHere = files.filter((f) => changedSinceViewed.has(f.name)).length
-  const rounds = meta.patchsets
-  const base = meta.base ?? 'HEAD'
   const draftsElsewhere = p.draftsTotal - p.draftsHere
 
   const selectTab = (k: 'open' | 'resolved') => {
@@ -268,37 +237,142 @@ export function Sidebar(p: Props) {
     </p>
   )
 
+  const total = p.totalFiles
+  const left = total - p.totalViewed
+  const row = (f: FileDiffMetadata) => {
+    const own = ownComments.get(f.name) ?? []
+    const reply = own.find(waitsForYou)
+    const part = p.hunkProgress.get(f.name)
+    const { add, del } = diffStat(f)
+    const cut = f.name.lastIndexOf('/')
+    const isChanged = changedSinceViewed.has(f.name)
+    const mine = p.unsent.filter((u) => u.path === f.name)
+    const unsent = mine.find((u) => u.view === commit) ?? mine[0]
+    return (
+      <li
+        key={f.name}
+        // is-viewed, not viewed: a bare .viewed would be global
+        className={`file-row${f.name === active ? ' active' : ''}${viewed.has(f.name) ? ' is-viewed' : ''}`}
+        onClick={() => p.onFile(f.name)}
+        onKeyDown={activate(() => p.onFile(f.name))}
+        tabIndex={f.name === stop ? 0 : -1}
+        role="button"
+        aria-current={f.name === active ? 'true' : undefined}
+        title={f.name}
+      >
+        {/* one glyph says how far you are with the file: not opened, part read, done */}
+        <span className="row-glyph">
+          {viewed.has(f.name) ? (
+            <Icon.viewed size={16} weight="fill" className="viewed-mark" role="img" alt="Viewed" />
+          ) : (
+            <ProgressRing done={part?.done ?? 0} total={part?.total ?? 1} label={part ? `${part.done} of ${part.total} hunks viewed` : 'Not viewed'} />
+          )}
+        </span>
+        <span className="name">{f.name.slice(cut + 1)}</span>
+        <span className="dir"><bdi>{cut > 0 ? f.name.slice(0, cut) : ''}</bdi></span>
+        {isChanged && <span className="restale" role="img" title="You viewed this file, then it changed. It needs another read." aria-label="changed since you viewed it" />}
+        {unsent && (
+          <IconButton
+            icon={Icon.draft}
+            size={13}
+            className="sm row-unsent"
+            label="A comment you started here is not posted yet: go to it"
+            onClick={(e) => {
+              e.stopPropagation()
+              p.onUnsent(unsent)
+            }}
+          />
+        )}
+        {own.length > 0 && (
+          <CommentCount
+            n={own.length}
+            answered={!!reply}
+            title={reply ? 'An answer is waiting for you: go to it' : `Jump to the first of ${own.length} comment${own.length > 1 ? 's' : ''}  (] / [ to walk them)`}
+            onClick={(e) => {
+              e.stopPropagation()
+              p.onComment((reply ?? own[0]).id)
+            }}
+          />
+        )}
+        <StatusWord type={f.type} />
+        {p.large[f.name] ? <span className="delta mono">{fileSize(p.large[f.name])}</span> : f.hunks.length > 0 && <DiffStat add={add} del={del} />}
+      </li>
+    )
+  }
+
   return (
-    <>
-    <ActivityBar
-      view={view}
-      // Clicking the panel you are already in closes it, the way the editor's
-      // own rail behaves; clicking any other icon opens that one.
-      onView={(v) => (v === view && p.sideOpen ? p.onSideOpen(false) : (p.onView(v), p.onSideOpen(true)))}
-      badge={p.allComments.length}
-      open={p.sideOpen}
-      theme={p.theme}
-      onTheme={p.onTheme}
-      onSettings={p.onSettings}
-    />
-    {p.sideOpen && (
     <aside className="sidebar">
+      <div className="side-top">
+        <BasePicker meta={meta} onBase={p.onBase} ask={p.askBase} />
+      </div>
+      {meta.baseError && (
+        <p className="side-note is-error" role="status">
+          <Icon.warning size={14} aria-hidden="true" />
+          {meta.baseError}
+        </p>
+      )}
+      {/* with nothing to review the page itself offers this */}
+      {meta.lastBase && total > 0 && (
+        <p className="side-note">
+          Last reviewed against {meta.lastBase}
+          <button type="button" className="linkish" onClick={() => p.onBase(meta.lastBase!)}>Use it again</button>
+        </p>
+      )}
       {view === 'files' && (
       <section className="side-panel side-files">
-        <PanelHead title="Files" count={p.totalFiles}>
-          <IconButton
-            icon={Icon.scope}
-            active={!!p.scope}
-            weight={p.scope ? 'fill' : undefined}
-            label={p.scope ? `Review scope: ${p.scope.shown} of ${p.scope.of} files (o)` : 'Choose which folders are in the review (o)'}
-            onClick={p.onScope}
-          />
-          <IconButton
-            icon={p.allFolded ? Icon.expandAll : Icon.collapseAll}
-            label={`${p.allFolded ? 'Expand' : 'Collapse'} every file (a)`}
-            onClick={p.onFoldAll}
-          />
-        </PanelHead>
+        <div className="side-progress">
+          <p>
+            {total > 0 && !left ? (
+              <><strong>Done</strong> all {total} files viewed</>
+            ) : (
+              <><strong>{left}</strong> file{left === 1 ? '' : 's'} left of {total}</>
+            )}
+          </p>
+          <div className="side-meter" role="progressbar" aria-label="Files viewed" aria-valuemin={0} aria-valuemax={total} aria-valuenow={p.totalViewed}>
+            {/* one block a file while the blocks are wide enough to see; one bar after that */}
+            {total <= 60 ? (
+              Array.from({ length: total }, (_, i) => <i key={i} className={i < p.totalViewed ? 'done' : i === p.totalViewed && p.hunkProgress.size > 0 ? 'part' : ''} />)
+            ) : (
+              <i className="done" style={{ flex: `0 0 ${(100 * p.totalViewed) / total}%` }} />
+            )}
+          </div>
+        </div>
+        <div className="side-tools-row">
+          <ViewPicker meta={meta} commit={commit} read={p.commitsRead} onCommit={p.onCommit} />
+          <span className="side-tools">
+            <IconButton icon={Icon.search} active={!!finding || !!p.filter} label="Filter files  ( / )" onClick={() => setFinding(finding && !p.filter ? 0 : Date.now())} />
+            <IconButton
+              icon={Icon.scope}
+              active={!!p.scope}
+              weight={p.scope ? 'fill' : undefined}
+              label={p.scope ? `Review scope: ${p.scope.shown} of ${p.scope.of} files  (o)` : 'Choose which folders are in the review  (o)'}
+              onClick={p.onScope}
+            />
+            <IconButton icon={Icon.project} label="Browse every file of the project" onClick={() => p.onView('project')} />
+          </span>
+        </div>
+        {subject && <p className="side-commit" title={subject}>{subject}</p>}
+        {(!!finding || p.filter) && (
+          <label className="side-filter">
+            <Icon.search size={14} aria-hidden="true" />
+            <input
+              ref={filterRef}
+              className="file-filter"
+              aria-label="Filter files by path"
+              placeholder="Filter files"
+              value={p.filter}
+              onChange={(e) => p.onFilter(e.target.value)}
+              onBlur={() => !p.filter && setFinding(0)}
+              onKeyDown={onFilterKey}
+            />
+            {p.filter && (
+              <>
+                <span className="side-filter-count mono">{files.length} of {p.totalFiles}</span>
+                <IconButton icon={Icon.close} size={14} className="sm" label="Clear the filter" onClick={() => (p.onFilter(''), filterRef.current?.focus())} />
+              </>
+            )}
+          </label>
+        )}
         {changedHere > 0 && (
           <p className="side-note changed-note" title="Viewed earlier, changed since. Read them again.">
             <span className="restale" aria-hidden="true" />
@@ -306,239 +380,30 @@ export function Sidebar(p: Props) {
           </p>
         )}
         {draftNote}
-        <label className="side-filter">
-          <Icon.search size={14} aria-hidden="true" />
-          <input
-            ref={filterRef}
-            className="file-filter"
-            aria-label="Filter files by path"
-            placeholder="Filter files"
-            value={p.filter}
-            onChange={(e) => p.onFilter(e.target.value)}
-            onFocus={() => setFilterFocused(true)}
-            onBlur={() => setFilterFocused(false)}
-            onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.blur(), p.onFilter(''))}
-          />
-          {p.filter ? (
-            <>
-              <span className="side-filter-count mono">{files.length} of {p.totalFiles}</span>
-              <IconButton
-                icon={Icon.close}
-                size={14}
-                className="sm"
-                label="Clear the filter"
-                onClick={() => {
-                  p.onFilter('')
-                  filterRef.current?.focus()
-                }}
-              />
-            </>
-          ) : (
-            !filterFocused && <kbd aria-hidden="true">/</kbd>
-          )}
-        </label>
-        <div className="side-body" style={{ '--stat-w': statWidth } as CSSProperties}>
+        <div className="side-body" onKeyDown={onRowKey}>
           {files.length === 0 && (
             <p className="side-quiet">
               {p.filter ? 'No file matches the filter.' : p.scope ? 'Nothing in the review scope.' : 'No changed files in this view.'}
             </p>
           )}
-          {nodes.map((node) => (
-            <div key={node.dir} className="dirgroup">
-              {node.dir && (
-                <button
-                  className="dirname"
-                  title={node.dir}
-                  aria-expanded={!shut.has(node.dir)}
-                  onClick={() =>
-                    setShut((prev) => {
-                      const next = new Set(prev)
-                      next.has(node.dir) ? next.delete(node.dir) : next.add(node.dir)
-                      return next
-                    })
-                  }
-                >
-                  {shut.has(node.dir) ? <Icon.caretRight size={12} aria-hidden="true" /> : <Icon.caretDown size={12} aria-hidden="true" />}
-                  <span className="mono dir-path">{node.dir}</span>
-                  <span className="mono dir-count">{node.files.length}</span>
-                </button>
-              )}
-              <ul hidden={shut.has(node.dir)}>
-                {node.files.map((f) => {
-                  const own = ownComments.get(f.name) ?? []
-                  const n = own.length
-                  const { add, del } = stats.get(f.name)!
-                  const part = p.hunkProgress.get(f.name)
-                  const isViewed = viewed.has(f.name)
-                  return (
-                    <li
-                      key={f.name}
-                      // is-viewed, not viewed: the file card's own .viewed and .changed-since are global
-                      className={`file-row ${f.name === active ? 'active' : ''} ${isViewed ? 'is-viewed' : ''} ${changedSinceViewed.has(f.name) ? 'is-changed' : ''}`}
-                      onClick={() => p.onFile(f.name)}
-                      onKeyDown={activate(() => p.onFile(f.name))}
-                      tabIndex={0}
-                      role="button"
-                      aria-current={f.name === active ? 'true' : undefined}
-                      title={f.name}
-                    >
-                      {/* one glyph says how far you are with the file: not opened, part read, done */}
-                      <span className="row-glyph">
-                        {isViewed ? (
-                          <Icon.viewed size={16} weight="fill" className="viewed-mark" role="img" alt="Viewed" />
-                        ) : part ? (
-                          <span title={`${part.done} of ${part.total} hunks viewed`}>
-                            <ProgressRing done={part.done} total={part.total} label={`${part.done} of ${part.total} hunks viewed`} />
-                          </span>
-                        ) : (
-                          <FileIcon path={f.name} />
-                        )}
-                      </span>
-                      <span className="name">{node.dir ? f.name.slice(node.dir.length + 1) : f.name}</span>
-                      {n > 0 && (
-                        <CommentCount
-                          n={n}
-                          title={`Jump to the first of ${n} comment${n > 1 ? 's' : ''}  (] / [ to walk them)`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            p.onComment(own[0].id)
-                          }}
-                        />
-                      )}
-                      <span className="row-stat">
-                        {changedSinceViewed.has(f.name) && (
-                          <span className="restale" role="img" title="You viewed this file, then it changed. It needs another read." aria-label="changed since you viewed it" />
-                        )}
-                        <DiffStat add={add} del={del} />
-                      </span>
-                      <StatusBadge type={f.type} />
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          ))}
+          <ul aria-label="Files left to read">{todo.map(row)}</ul>
+          {done.length > 0 && (
+            <>
+              <button type="button" className="side-fold" aria-expanded={showViewed} onClick={() => setShowViewed((v) => !v)}>
+                {showViewed ? <Icon.caretDown size={11} aria-hidden="true" /> : <Icon.caretRight size={11} aria-hidden="true" />}
+                Viewed {done.length}
+              </button>
+              {showViewed && <ul aria-label="Viewed files">{done.map(row)}</ul>}
+            </>
+          )}
         </div>
       </section>
       )}
 
-      {view === 'review' && (
-      <section className="side-panel side-rounds">
-        <PanelHead title="Rounds">
-          <button type="button" className="side-btn" onClick={p.onMarkReviewed} title="Mark the current state as a review round (m)">
-            <Icon.round size={14} aria-hidden="true" />
-            Mark round
-          </button>
-        </PanelHead>
-        {draftNote}
-        <div className="side-body">
-          <h3 className="side-label">View</h3>
-          <ul className="row-list">
-            <li
-              className={`round-row ${commit === 'all' ? 'on' : ''}`}
-              onClick={() => p.onCommit('all')}
-              onKeyDown={activate(() => p.onCommit('all'))}
-              tabIndex={0}
-              role="button"
-              aria-current={commit === 'all' ? 'true' : undefined}
-              title={`${base} → ${meta.branch} and the working tree`}
-            >
-              <Icon.explorer size={16} className="row-icon" aria-hidden="true" />
-              <span className="row-text">
-                <span className="row-title">All changes</span>
-                <span className="row-sub">{base} → {meta.branch} and the working tree</span>
-              </span>
-              <button
-                type="button"
-                className="row-link"
-                aria-expanded={pickBase}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setPickBase((v) => !v)
-                }}
-                title="Change what you are reviewing"
-              >
-                Base
-              </button>
-            </li>
-            {pickBase && (
-              <li className="picker">
-                <select
-                  aria-label="Review base"
-                  autoFocus
-                  value={meta.base ?? ''}
-                  onChange={(e) => {
-                    p.onBase(e.target.value || null)
-                    setPickBase(false)
-                  }}
-                >
-                  <option value="">working tree only (HEAD)</option>
-                  {/* a base typed on the command line (a sha, HEAD~3, a range) is in no list of refs:
-                      without its own option the picker would show "working tree only" while reviewing something else */}
-                  {meta.base && !meta.refs.includes(meta.base) && <option value={meta.base}>since {meta.base}</option>}
-                  {meta.refs.map((r) => (
-                    <option key={r} value={r}>since {r}</option>
-                  ))}
-                </select>
-              </li>
-            )}
-            {meta.baseError && (
-              <li className="warn">
-                <Icon.warning size={14} aria-hidden="true" />
-                <span>{meta.baseError}</span>
-              </li>
-            )}
-            {rounds.length === 0 && (
-              <li className="round-empty">
-                No rounds yet. Press <kbd>m</kbd> to mark one.
-              </li>
-            )}
-            {/* newest first, as the review bar's view menu lists them: the last round is the one you want next */}
-            {[...rounds].reverse().map((r) => (
-              <li
-                key={r.n}
-                className={`round-row ${commit === `since:${r.n}` ? 'on' : ''}`}
-                onClick={() => p.onCommit(`since:${r.n}`)}
-                onKeyDown={activate(() => p.onCommit(`since:${r.n}`))}
-                tabIndex={0}
-                role="button"
-                aria-current={commit === `since:${r.n}` ? 'true' : undefined}
-                title={new Date(r.at).toLocaleString()}
-              >
-                <Icon.round size={16} className="row-icon" aria-hidden="true" />
-                <span className="row-text">
-                  <span className="row-title">Since round {r.n}</span>
-                  <span className="row-sub">{r.label ? `${r.label} · ` : ''}{ago(r.at)}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          {meta.commits.length > 0 && (
-            <>
-              <h3 className="side-label">Commits</h3>
-              <ul className="row-list">
-                {meta.commits.map((c) => (
-                  <li
-                    key={c.sha}
-                    className={`commit-row ${commit === c.sha ? 'on' : ''}`}
-                    onClick={() => p.onCommit(c.sha)}
-                    onKeyDown={activate(() => p.onCommit(c.sha))}
-                    tabIndex={0}
-                    role="button"
-                    aria-current={commit === c.sha ? 'true' : undefined}
-                    title={`${c.author} · ${new Date(c.date).toLocaleString()}`}
-                  >
-                    <span className="sha mono">{c.short}</span>
-                    <span className="row-text">
-                      <span className="commit-subject">{c.subject}</span>
-                      <span className="row-sub">{c.author} · {ago(c.date)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
+      {view === 'project' && (
+      <section className="side-panel">
+        <PanelHead title="Project files" count={p.project?.length} />
+        <ProjectTree paths={p.project} changed={p.changed} current={p.reference ?? active} onOpen={p.onProjectFile} />
       </section>
       )}
 
@@ -550,7 +415,7 @@ export function Sidebar(p: Props) {
         {draftNote}
         {p.allComments.length === 0 && (
           <Empty icon={Icon.comments}>
-            No comments yet. Press <kbd>c</kbd> on a line to write one.
+            No comments yet. Press <kbd>c</kbd> on a line, or the blue button beside its number.
           </Empty>
         )}
         {p.allComments.length > 0 && (
@@ -594,6 +459,7 @@ export function Sidebar(p: Props) {
                     <ul className="comment-list">
                       {list.map((c) => {
                         const Status = STATUS_ICON[c.status]
+                        const last = answer(c)
                         return (
                           <li
                             key={c.id}
@@ -608,10 +474,13 @@ export function Sidebar(p: Props) {
                             <span className="row-text">
                               {/* the comment itself leads: it is what tells two rows apart, and the line number is not */}
                               <span className="preview"><Preview text={c.body} /></span>
+                              {last && <span className="answer"><b>{who(last.author)}</b> <Preview text={last.body} /></span>}
                               <span className="where">
-                                {c.lineNumber === 0 ? 'whole file' : c.startLine ? `lines ${c.startLine}–${c.lineNumber}` : `line ${c.lineNumber}`}
-                                {c.replies.length > 0 && <> · {c.replies.length} {c.replies.length === 1 ? 'reply' : 'replies'}</>}
+                                {where(c)}
+                                {!last && c.replies.length > 0 && <> · {c.replies.length} {c.replies.length === 1 ? 'reply' : 'replies'}</>}
                                 {' · '}{ago(c.createdAt)}
+                                {waitsForYou(c) && <span className="c-tag answered">answered</span>}
+                                {c.outdated && <span className="c-tag" title="The code this was written about has changed since">outdated</span>}
                                 {c.status === 'draft' && <span className="c-tag draft">draft</span>}
                                 {!here.has(c.id) && <span className="c-tag">other view</span>}
                               </span>
@@ -628,13 +497,16 @@ export function Sidebar(p: Props) {
         )}
       </section>
       )}
-      <footer className="side-keys">
-        <span><kbd>⌘P</kbd>Go to file</span>
-        <span><kbd>⌘⇧P</kbd>Commands</span>
-        <span><kbd>?</kbd>Keys</span>
+      <footer className="side-foot">
+        <IconButton icon={Icon.settings} label="Settings  ( , )" onClick={p.onSettings} />
+        <ThemeToggle theme={p.theme} onTheme={p.onTheme} />
+        <IconButton icon={Icon.keyboard} label="Keyboard shortcuts  ( ? )" onClick={p.onHelp} />
+        <button type="button" className="ghost side-switch" onClick={() => p.onView(view === 'files' ? 'comments' : 'files')}>
+          {view === 'files' ? <Icon.comments size={15} aria-hidden="true" /> : <Icon.explorer size={15} aria-hidden="true" />}
+          {view !== 'files' ? 'Files' : openCount ? `${openCount} comment${openCount === 1 ? '' : 's'}` : 'Comments'}
+          {view === 'files' && answered > 0 && <span className="c-tag answered">{answered} answered</span>}
+        </button>
       </footer>
     </aside>
-    )}
-    </>
   )
 }

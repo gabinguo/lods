@@ -53,6 +53,14 @@ export function searchFile(file: FileDiffMetadata, term: string, matchCase: bool
   return out
 }
 
+/** The same for a file that is not a diff, as the Reference panel shows it. */
+export function searchText(text: string, term: string, matchCase: boolean): Hit[] {
+  if (!term) return []
+  const fold = (s: string) => (matchCase ? s : s.toLowerCase())
+  return fold(text).split('\n').flatMap((l, i) =>
+    Array.from({ length: l.split(fold(term)).length - 1 }, (_, nth) => ({ side: 'additions' as const, line: i + 1, nth })))
+}
+
 interface Row { el: HTMLElement; add: number | null; del: number | null; copy: boolean }
 
 /**

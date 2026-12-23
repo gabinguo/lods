@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { hydratePartialDiff, type FileDiffMetadata } from '@pierre/diffs'
 import { api, type Versions } from './api'
 import { fileKey } from './viewed'
+import { matches } from './anchor'
 
 const BATCH = 24
 const LANES = 3
@@ -67,9 +68,13 @@ export function useFullDiffs(patch: string, files: FileDiffMetadata[], commit: s
           const file = batch[i]
           const v = versions[i]
           // A file we cannot rebuild simply stays hunk-only.
-          if (!v) continue
+          // Nor one edited again since the patch was made: its new side is read
+          // off the disk, and rebuilt from another version every line would be off.
+          // The next poll brings the patch that goes with it.
+          if (!v || !matches(file, v)) continue
           try {
-            next.set(fileKey(file), hydratePartialDiff('merge', file, {
+            // a copy: the hunk-only one may be on the page, and the renderer fails on rows that change under it
+            next.set(fileKey(file), hydratePartialDiff('clone', file, {
               oldFile: { name: file.prevName ?? file.name, contents: v.old },
               newFile: { name: file.name, contents: v.new },
             }))

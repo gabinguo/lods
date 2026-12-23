@@ -27,6 +27,8 @@ export interface Meta {
   stale?: boolean
   branch: string
   base: string | null
+  /** the base last picked for this branch, when none is set now */
+  lastBase?: string | null
   /** set when the configured base no longer resolves */
   baseError: string | null
   /** branches and remotes offered in the base picker */
@@ -72,7 +74,11 @@ export interface Comment {
   startLine?: number
   /** the commented code: one line, or every line of the range */
   lineContent: string
+  /** up to three lines each side of it, which tell this code from another copy of the same lines */
+  context?: { before: string[]; after: string[] }
   body: string
+  /** who wrote it: unset for the reviewer, a name for an agent or a script posting through the API */
+  author?: string
   /** draft = only you can see it, not yet submitted as part of a review */
   status: 'draft' | 'open' | 'resolved'
   createdAt: number
@@ -89,3 +95,30 @@ export interface Blame {
   /** the line is in the worktree but in no commit yet */
   uncommitted: boolean
 }
+
+/** what a question is about: a file, a line, or the code selected in it */
+export interface AskContext {
+  path: string
+  side?: 'additions' | 'deletions'
+  startLine?: number
+  line?: number
+  code?: string
+}
+
+/** a model the signed-in Claude account can use, as Claude Code lists it */
+export interface AskModel {
+  /** what `--model` takes; 'default' leaves the choice to Claude Code */
+  value: string
+  name: string
+  description: string
+  /** superseded by a newer one of its kind */
+  older: boolean
+}
+
+/** one step of an answer, as the server streams it */
+export type AskEvent =
+  | { type: 'session'; id: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool'; name: string; target: string }
+  | { type: 'done' }
+  | { type: 'error'; message: string }

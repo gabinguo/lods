@@ -7,15 +7,18 @@ import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { compress } from 'hono/compress'
+import { streamSSE } from 'hono/streaming'
 import type { Context } from 'hono'
-import { GitError, blameLine, blobContents, branch, commitDiff, commonDir, gitDir, listCommits, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
+import { GitError, blameLine, blobContents, branch, commitDiff, commonDir, gitDir, listCommits, listFiles, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore } from './store.js'
 import { TsWorker, tsMissing } from './tsWorker.js'
 import { LspClient } from './lsp.js'
 import { loadConfig } from './config.js'
 import { JsonFile, migrateFromGitDir, stateDir, stateRoot } from './state.js'
 import { repoRoot } from './git.js'
-import type { Comment } from './types.js'
+import { mergeHunks, mergeViewed } from './progress.js'
+import { ask, askModels } from './ask.js'
+import type { AskContext, Comment } from './types.js'
 
 /** When a file was last written, or 0 when it cannot be read. */
 const writtenAt = (file: string) => {
@@ -74,7 +77,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
    * rounds belong to exactly one of them: without this, a comment left on a
    * feature branch would surface while reviewing the next one. Read per request
    * rather than once, because a checkout happens under a running server.
-   * ponytail: every detached HEAD is one review named "HEAD"; give it the sha
+   * shortcut: every detached HEAD is one review named "HEAD"; give it the sha
    * only if reviewing detached checkouts side by side ever becomes a thing.
    */
   const review = () => branch() || 'HEAD'
@@ -97,6 +100,9 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   // The review base starts from the command line but can be changed from the
   // sidebar; restarting the server to review a different range is not a workflow.
   let base = opts.base
+  // the last base picked for each branch. A restart does not apply it, since
+  // plain `lods` means the worktree against HEAD; the page offers it back.
+  const lastBases = new JsonFile<Record<string, string>>(join(dir, 'bases.json'), {})
 
   app.get('/api/meta', async (c) => {
     let baseError: string | null = null
@@ -114,6 +120,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       stale: writtenAt(SELF) !== LOADED_AT,
       branch: branch(),
       base,
+      lastBase: base ? null : (lastBases.read()[review()] ?? null),
       baseError,
       commits,
       refs,
@@ -140,11 +147,19 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       }
     }
     base = next || null
+    const { [review()]: _, ...others } = lastBases.read()
+    try {
+      lastBases.write(base ? { ...others, [review()]: base } : others)
+    } catch {
+      // only a reminder: the base itself has changed
+    }
     return c.json({ base })
   })
 
+  /** `large`: untracked text files too big to inline, by path, with their size in bytes */
+  type Patch = { patch: string; large?: Record<string, number> }
   // `since:N` = what changed after review round N. `since:N..M` compares two rounds.
-  async function computePatch(commit?: string): Promise<{ patch: string } | { error: string }> {
+  async function computePatch(commit?: string): Promise<Patch | { error: string }> {
     const since = /^since(?::(\d+))?(?:\.\.(\d+))?$/.exec(commit ?? '')
     if (since) {
       const from = since[1] ? patchsets.get(review(), Number(since[1])) : patchsets.latest(review())
@@ -153,13 +168,15 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       if (since[2] && !to) return { error: `no review round ${since[2]}` }
       return { patch: await treeDiff(from.tree, to?.tree, config.exclude) }
     }
-    return { patch: await (commit && commit !== 'all' ? commitDiff(commit, config.exclude) : rangeDiff(base, config.exclude)) }
+    if (commit && commit !== 'all') return { patch: await commitDiff(commit, config.exclude) }
+    const large: Record<string, number> = {}
+    return { patch: await rangeDiff(base, config.exclude, large), large }
   }
 
   // Every open tab polls the diff, and so can several requests of one page at
   // once: while one computation of a view is running, later asks for the same
   // view wait for it rather than starting git again.
-  const running = new Map<string, Promise<{ patch: string } | { error: string }>>()
+  const running = new Map<string, Promise<Patch | { error: string }>>()
   function sharedPatch(commit?: string) {
     const key = patchKey(commit)
     let p = running.get(key)
@@ -198,7 +215,12 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   // "Mark reviewed": remember the worktree as it is now, as a new review round.
   app.post('/api/patchsets', async (c) => {
     const { label } = await c.req.json<{ label?: string }>().catch(() => ({ label: undefined }))
-    return c.json(patchsets.add(review(), await worktreeTree(), label), 201)
+    const tree = await worktreeTree()
+    // an empty round would only move the baseline past nothing: the reviewer and
+    // the agent may both mark one at a hand-over. A label asks for its own.
+    const latest = patchsets.latest(review())
+    if (!label && latest?.tree === tree) return c.json({ ...latest, same: true })
+    return c.json(patchsets.add(review(), tree, label), 201)
   })
 
   app.get('/api/viewed', (c) => c.json(viewed.read()))
@@ -222,11 +244,16 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json(prefs.write({ ...prefs.read(), ...b }))
   })
 
+  // `files` as an object names the files a tick touched, by path, null for one
+  // no longer viewed. As a list it replaces the whole view.
   app.put('/api/viewed', async (c) => {
-    const { view, files } = await c.req.json<{ view: string; files: string[] }>()
-    if (typeof view !== 'string' || !Array.isArray(files) || !files.every((f) => typeof f === 'string')) return c.json({ error: 'view and files required' }, 400)
+    const { view, files } = await c.req.json<{ view: string; files: string[] | Record<string, string | null> }>()
+    const list = Array.isArray(files)
+    const ok = typeof view === 'string' && !!files && typeof files === 'object' && Object.values(files).every((f) => typeof f === 'string' || (!list && f === null))
+    if (!ok) return c.json({ error: 'view and files required' }, 400)
     const all = viewed.read()
-    if (files.length) all[view] = files
+    const next = list ? files : mergeViewed(all[view] ?? [], files)
+    if (next.length) all[view] = next
     else delete all[view]
     return c.json(viewed.write(all))
   })
@@ -242,11 +269,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       Object.values(files).every((v) => Array.isArray(v) && v.every((k) => typeof k === 'string'))
     if (!ok) return c.json({ error: 'view and files required' }, 400)
     const all = viewedHunks.read()
-    const view = { ...all[b!.view as string] }
-    for (const [path, keys] of Object.entries(files as Record<string, string[]>)) {
-      if (keys.length) view[path] = keys
-      else delete view[path]
-    }
+    const view = mergeHunks(all[b!.view as string] ?? {}, files as Record<string, string[]>)
     if (Object.keys(view).length) all[b!.view as string] = view
     else delete all[b!.view as string]
     return c.json(viewedHunks.write(all))
@@ -322,6 +345,9 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       lineNumber: b.lineNumber!,
       ...(Number.isInteger(b.startLine) && b.startLine! > 0 && b.startLine! < b.lineNumber! ? { startLine: b.startLine } : {}),
       lineContent: text(b.lineContent) ? b.lineContent : '',
+      ...(b.context && [b.context.before, b.context.after].every((l) => Array.isArray(l) && l.every(text)) ? { context: { before: b.context.before, after: b.context.after } } : {}),
+      // who wrote it, when the writer says: a name, not an identity, so only bounded
+      ...(text(b.author) && b.author.trim() ? { author: b.author.trim().slice(0, 60) } : {}),
       body: b.body,
       status: b.status === 'open' ? 'open' : 'draft',
       createdAt: Date.now(),
@@ -453,6 +479,8 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json(await blameLine(path, line, rev))
   })
 
+  app.get('/api/files', async (c) => c.json(await listFiles()))
+
   app.get('/api/file', (c) => {
     const path = c.req.query('path') ?? ''
     const text = readWorktreeFile(path)
@@ -467,6 +495,61 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     const published = store.forReview(review()).filter((x) => x.status === 'draft')
     for (const d of published) store.update(d.id, { status: 'open' })
     return c.json({ published: published.length })
+  })
+
+  // Which diff each conversation was last given, so a follow-up question does
+  // not send the whole patch again. Forgetting one costs a repeat, no more.
+  const told = new Map<string, string>()
+
+  /**
+   * Ask Claude Code about the review; the answer streams back as it is written.
+   * It spends the account signed in on this machine and there is no login here,
+   * so only a server that nobody else can reach offers it.
+   */
+  const exposed = !!opts.host && !['localhost', '127.0.0.1', '::1'].includes(opts.host)
+
+  app.get('/api/ask/models', async (c) => c.json(exposed ? [] : await askModels(root)))
+
+  app.post('/api/ask', async (c) => {
+    if (exposed) {
+      return c.json({ error: `Ask Claude is off while lods listens on ${opts.host}: anyone who can reach it could spend your Claude account. Start lods without --host to use it.` }, 403)
+    }
+    const b = await c.req.json<{ question?: unknown; session?: unknown; commit?: unknown; context?: unknown; model?: unknown }>().catch(() => null)
+    if (!b || typeof b.question !== 'string' || !b.question.trim()) return c.json({ error: 'question required' }, 400)
+    // it becomes a command-line argument: an id and nothing else
+    if (b.session !== undefined && (typeof b.session !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(b.session))) return c.json({ error: 'bad session' }, 400)
+    if (b.model !== undefined && (typeof b.model !== 'string' || !/^[a-z0-9][\w.:/@[\]-]{0,200}$/i.test(b.model))) return c.json({ error: 'bad model' }, 400)
+    const x = b.context as AskContext | undefined
+    const num = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) > 0)
+    if (x !== undefined && (!x || typeof x.path !== 'string' || !insideRepo(x.path) || !num(x.line) || !num(x.startLine) || (x.code !== undefined && typeof x.code !== 'string'))) {
+      return c.json({ error: 'bad context' }, 400)
+    }
+    const commit = typeof b.commit === 'string' && b.commit ? b.commit : 'all'
+    const r = await sharedPatch(commit)
+    if ('error' in r) return c.json(r, 404)
+
+    const question = b.question.trim()
+    const session = b.session as string | undefined
+    const hash = createHash('sha1').update(`${patchKey(commit)}\0${r.patch}`).digest('hex')
+    const against = base ? `against ${base}` : 'against HEAD'
+    const view = commit === 'all' ? `branch ${review()} and its working tree, ${against}` : commit.startsWith('since') ? `what changed on ${review()} between review rounds (${commit})` : `commit ${commit}`
+    return streamSSE(c, async (stream) => {
+      const gone = new AbortController()
+      stream.onAbort(() => gone.abort())
+      let id = session
+      // in order, and all of them written before the stream is closed
+      let sent: Promise<unknown> = Promise.resolve()
+      const answered = await ask(
+        { question, session, context: x, model: b.model as string | undefined, view, patch: session && told.get(session) === hash ? null : r.patch, root, dir: join(dir, 'ask') },
+        (e) => {
+          if (e.type === 'session') id = e.id
+          sent = sent.then(() => stream.writeSSE({ data: JSON.stringify(e) }))
+        },
+        gone.signal,
+      )
+      if (answered && id) told.set(id, hash)
+      await sent
+    })
   })
 
   // An unmatched /api/ path must not fall through to the single-page app: a

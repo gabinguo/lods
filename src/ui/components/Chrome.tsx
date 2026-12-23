@@ -13,7 +13,7 @@ export function Toast({ text, onDone }: { text: string; onDone: () => void }) {
   }, [text])
   // a failed write is told apart by more than its words: it carries the warning
   // mark; a hint about what to press next is neither a success nor a failure
-  const kind = /^could not/i.test(text) ? 'error' : /^(no |nothing|that |this |press |every )/i.test(text) ? 'info' : 'done'
+  const kind = /^could not/i.test(text) ? 'error' : /^(no |nothing|that |this |press |every )|no longer in the change$/i.test(text) ? 'info' : 'done'
   const Glyph = kind === 'error' ? Icon.warning : kind === 'info' ? Icon.info : Icon.check
   // Announced, not just shown: submitting a review is the most consequential
   // action here and it must not be a pill that only sighted users catch.
@@ -71,13 +71,14 @@ export class FileBoundary extends Component<{ name: string; children: ReactNode 
 }
 
 /** Nothing to review is a normal outcome, not a failure. Say what happened and what moves next. */
-export function Empty({ title, hint }: { title: string; hint?: string }) {
+export function Empty({ title, hint, children }: { title: string; hint?: string; children?: ReactNode }) {
   return (
     <div className="empty">
       <div className="empty-inner">
         <Logo size={40} />
         <strong>{title}</strong>
         {hint && <p>{hint}</p>}
+        {children && <div className="empty-actions">{children}</div>}
       </div>
     </div>
   )

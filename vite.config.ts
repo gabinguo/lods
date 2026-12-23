@@ -7,6 +7,8 @@ export default defineConfig({
   // six of its weights) bring it to ~1 MB; it is served gzipped from loopback and cached for good
   // by its hashed name, so splitting it would buy nothing
   build: { outDir: 'dist/client', emptyOutDir: true, chunkSizeWarningLimit: 1100 },
+  // the highlighter's worker loads its engine with import(), which only a module worker can
+  worker: { format: 'es' },
   server: {
     proxy: {
       '/api': {

@@ -36,6 +36,22 @@ export function CommentMenu({ at, threads, current, onPick, onClose }: Props) {
     }
   }, [onClose])
 
+  // a menu opened from the keyboard is used from the keyboard: focus starts on
+  // the thread you are on, or the first, and the arrows walk the list
+  useEffect(() => {
+    const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>('.menu-item') ?? [])]
+    ;(items.find((b) => b.getAttribute('aria-current') === 'true') ?? items[0])?.focus()
+  }, [])
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>('.menu-item') ?? [])]
+    const i = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null
+    if (next === null) return
+    e.preventDefault()
+    e.stopPropagation()
+    items[(next + items.length) % items.length]?.focus()
+  }
+
   // Open under the pill, pulled back from the edges it would otherwise cross.
   const width = 320
   const x = Math.max(8, Math.min(at.x - width / 2, window.innerWidth - width - 8))
@@ -52,7 +68,7 @@ export function CommentMenu({ at, threads, current, onPick, onClose }: Props) {
   }, [x])
 
   return (
-    <div className="dropdown comment-menu" style={{ left: x, top: y, width }} ref={ref}>
+    <div className="dropdown comment-menu" role="menu" aria-label="Comments in this file" style={{ left: x, top: y, width }} ref={ref} onKeyDown={onMenuKey}>
       <div className="menu-label">{threads.length} comments in this file</div>
       {threads.map((c, i) => {
         const Mark = MARK[c.status]
@@ -60,6 +76,7 @@ export function CommentMenu({ at, threads, current, onPick, onClose }: Props) {
           <button
             key={c.id}
             type="button"
+            role="menuitem"
             className={`menu-item${c.id === current ? ' on' : ''}`}
             onClick={() => onPick(i)}
             title={c.body}

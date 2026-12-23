@@ -1,7 +1,7 @@
 {
   "name": "lods",
-  "version": "0.0.1",
-  "description": "Local, keyboard-first code review for git — Gerrit's review model on your machine, with go-to-definition while you review.",
+  "version": "0.1.0",
+  "description": "Local, keyboard-first code review for git: one file at a time, comments that follow their code, go to definition, and a loop your coding agent can close.",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -16,13 +16,16 @@
   "scripts": {
     "dev": "concurrently -k \"tsx watch src/cli.ts --no-open -p 4747\" \"vite\"",
     "build": "tsc -p tsconfig.server.json && chmod +x dist/cli.js && vite build",
+    "prepare": "npm run build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "start": "node dist/cli.js",
     "test": "tsx test.ts",
+    "e2e": "npm run build && node e2e/run.mjs",
+    "demo": "npm run build && node e2e/demo/record.mjs",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
-    "@hono/node-server": "^1.14.1",
+    "@hono/node-server": "^2.1.13",
     "hono": "^4.13.7",
     "open": "^11.0.0",
     "typescript": "^5.8.3"
@@ -58,7 +61,11 @@
     "diff",
     "review",
     "cli",
+    "local-first",
+    "keyboard",
+    "gerrit",
     "lsp",
-    "local"
+    "ai-agents",
+    "claude-code"
   ]
 }
