@@ -1,0 +1,4 @@
+import assert from 'node:assert/strict'; import { start, open, boxes, boxOpen, inBox, leave, row, comments, done } from '../lib/writing-lib.mjs'
+const p = await start({ name: 'e2e-gutter-drag' }); await open(p, 'src/server.ts'); if (await p.eval(`document.querySelector('.main .file').classList.contains('is-collapsed')`)) await p.key('x'); await p.until(`document.querySelector('.main diffs-container')?.offsetHeight > 100`); await p.wait(500)
+for (const [from, to] of [[10, 15], [12, 17]]) { const a = await row(p, from, 'additions', 'data-column-number'); const b = await row(p, to, 'additions', 'data-column-number'); await p.hover(a[0] + 10, a[1]); await p.wait(150); await p.drag(a[0] + 10, a[1], a[0] + 10, b[1]); await boxOpen(p, `lines ${from}–${to}`); await p.key('Escape'); await p.until(`!document.querySelector('.comment-box')`); await p.wait(200) }
+await done(p, assert)

@@ -1,0 +1,4 @@
+import assert from 'node:assert/strict'; import { start, open, boxes, boxOpen, inBox, leave, row, comments, done } from '../lib/writing-lib.mjs'
+const p = await start({ name: 'e2e-unsent-pencil' }); const [{ short }] = (await p.api('/api/meta')).commits; const F = 'src/git.ts'; await open(p, F); await p.key('n'); await p.key('c'); await p.until(inBox); await p.type('half a thought'); await leave(p)
+await p.click('.pick-view'); await p.clickText(short, '.menu-item'); await p.until(`document.querySelector('.pick-view').innerText.includes('${short}') && document.querySelector('.file-row[title="${F}"]')`); await open(p, F); assert.deepEqual(await boxes(p), [])
+await p.shot('row'); await p.click(`.file-row[title="${F}"] .row-unsent`); await p.until(`document.querySelector('.pick-view').innerText.includes('All changes') && ${inBox}`); assert.equal((await boxes(p))[0][1], 'half a thought'); await done(p, assert)

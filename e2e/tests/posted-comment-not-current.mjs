@@ -1,0 +1,5 @@
+import assert from 'node:assert/strict'; import { start, open, boxes, boxOpen, inBox, leave, row, comments, done } from '../lib/writing-lib.mjs'
+const p = await start({ name: 'e2e-posted-comment-current' }); for (const [filePath, lineNumber] of [['src/ui/api.ts', 12], ['src/ui/viewed.ts', 9]]) await p.api('/api/comments', 'POST', { filePath, side: 'additions', lineNumber, body: 'x', commit: 'all', status: 'open' })
+await p.goto(); await open(p, 'src/ui/viewed.ts'); await p.until(`document.querySelector('.thread')`); await p.key(']'); await p.until(`document.querySelector('.thread.is-current')`); assert.equal((await p.state()).file, 'src/ui/viewed.ts', '] starts in the file being read')
+await open(p, 'README.md'); await p.key('n'); await p.key('c'); await p.until(inBox); await p.type('mine'); await p.key('Enter', { shift: true }); await comments(p, 3); await p.until(`document.querySelector('.thread.is-current')`)
+await p.key('r'); await p.until(`document.activeElement?.closest('.thread .comment-box')`); await done(p, assert)

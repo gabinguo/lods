@@ -1,0 +1,15 @@
+import { start } from '../rig.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-agent-reply-unseen' })
+const post = (filePath, body) => p.api('/api/comments', 'POST', { filePath, side: 'additions', lineNumber: 0, body, commit: 'all', status: 'open' })
+const a = await post('src/types.ts', 'Handle the empty case'), b = await post('src/server.ts', 'Why this?'); await p.goto()
+await p.until(`document.querySelector('.side-switch').innerText.includes('2 comments')`); assert.equal((await p.state()).toast, undefined)
+await p.api(`/api/comments/${a.id}/replies`, 'POST', { body: 'I disagree: it cannot be empty.', author: 'agent' })
+await p.api(`/api/comments/${b.id}/replies`, 'POST', { body: 'Renamed.', author: 'agent' }); await p.api(`/api/comments/${b.id}`, 'PATCH', { status: 'resolved' })
+await p.until(`/agent replied on/.test(document.querySelector('.notice')?.innerText)`); await p.until(`document.title.startsWith('(1) ')`)
+await p.until(`/1 answered/.test(document.querySelector('.side-switch').innerText)`)
+assert.ok(await p.eval(`!!document.querySelector('li.file-row[title="src/types.ts"] .is-answered')`)); await p.shot('files')
+await p.click('.side-switch'); await p.until(`/I disagree/.test(document.querySelector('.comment-list')?.innerText)`); await p.shot('panel')
+await p.clickText('Resolved', '[role=tab]'); await p.until(`/Renamed\\./.test(document.querySelector('.comment-list').innerText)`)
+// answering back settles it
+await p.api(`/api/comments/${a.id}/replies`, 'POST', { body: 'Fine.', author: 'you' }); await p.until(`!document.title.startsWith('(')`)
+assert.deepEqual(p.errors, []); await p.stop()

@@ -1,0 +1,10 @@
+import { start, tok, text, open, on, answered } from '../lib/side-lib.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-ask-stale-selection' }); await open(p, 'src/git.ts')
+await p.until(`document.querySelector('.main diffs-container').shadowRoot.querySelectorAll('[data-additions] [data-line]').length > 20`)
+const rows = await p.eval(`return [...document.querySelector('.main diffs-container').shadowRoot.querySelectorAll('[data-additions] [data-line]')].filter(e=>{const b=e.getBoundingClientRect();return b.top>150&&b.top<600&&e.innerText.trim().length>15}).map(e=>{const b=e.getBoundingClientRect();return [b.left,b.top+10]})`)
+await p.drag(rows[0][0] + 10, rows[0][1], rows[2][0] + 90, rows[2][1]); await p.key('i'); await p.until(`document.querySelector('.ask-chip')`)
+assert.match(await text(p, '.ask-chip'), /git\.ts:\d+–\d+/, 'a live selection goes with the question'); await p.key('Escape')
+const was = (await p.state()).file; await p.key('v'); await p.until(`document.querySelector('.main .file')?.id.slice(5) !== '${was}'`); const now = (await p.state()).file.split('/').pop()
+await p.key('i'); await p.until(`document.querySelector('.ask-chip')`)
+assert.ok((await text(p, '.ask-chip')).startsWith(now), 'the chip names the file on the page'); assert.equal(await text(p, '.ask-empty h3'), 'Ask about this change')
+assert.deepEqual(p.errors, []); await p.stop()

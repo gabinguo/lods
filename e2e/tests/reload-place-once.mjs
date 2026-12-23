@@ -1,0 +1,4 @@
+import { start } from '../rig.mjs'; import { kit } from '../lib/place-kit.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-reload-once' }); const k = kit(p); const [{ short }] = (await p.api('/api/meta')).commits; await k.open('README.md'); await k.settle(); for (let i = 0; i < 5; i++) await p.key('n'); await p.wheel(700, 400, 100); await k.settle(); const y = await k.scroll(); assert.ok(y > 300)
+await p.goto(); await k.file('README.md'); await p.until(`Math.abs(document.querySelector('.main .scroll').scrollTop - ${y}) < 3`); await k.settle(); for (let i = 0; i < 9; i++) await p.wheel(700, 400, -900); await k.settle(); assert.equal(await k.scroll(), 0)
+await k.view(short); await k.view('All changes'); await k.file('README.md'); await k.settle(); assert.ok((await k.scroll()) < 200, 'left at the top, not where the reload was'); assert.deepEqual(p.errors, []); await p.stop()

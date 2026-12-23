@@ -1,0 +1,5 @@
+import assert from 'node:assert/strict'; import { start, open, boxes, boxOpen, inBox, leave, row, comments, done } from '../lib/writing-lib.mjs'
+const p = await start({ name: 'e2e-mouse-comment-routes' }); await p.click('.side-switch'); assert.match(await p.eval(`document.querySelector('.side-empty').innerText`), /blue button/); await p.click('.side-switch')
+await open(p, 'src/ui/api.ts'); const sel = `document.querySelector('.main diffs-container').shadowRoot.querySelectorAll('[data-selected-line]').length`
+const num = await row(p, 19, 'additions', 'data-column-number'); await p.click(num[0] + num[2] / 2, num[1]); await p.until(sel); const [x, y] = await row(p, 24); await p.click(x + 90, y); await p.until(`!${sel}`)
+const at = await row(p, 24); await p.click(at[0] + 40, at[1], { button: 'right' }); await p.until(`document.querySelector('.symbol-menu')`); await p.shot('menu'); await p.clickText('Comment on this line', '.symbol-menu button'); await boxOpen(p, 'line 24'); await done(p, assert)
