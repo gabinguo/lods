@@ -2,6 +2,7 @@ import { Fragment } from 'react'
 import { Overlay } from './Overlay'
 import { IconButton } from './ui'
 import { Icon } from '../icons'
+import { Logo } from './Logo'
 
 interface Group {
   title: string
@@ -99,8 +100,8 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
   return (
     <Overlay open={open} onClose={onClose} label="Keyboard shortcuts" className="help">
       {/* the card takes focus when it opens, so the close button does not wear a ring it was never tabbed to */}
-      {/* ? opened it, so ? closes it: the review's keys are off while a dialog is up */}
-      <div className="help-panel ov-card" tabIndex={-1} onKeyDown={(e) => e.key === '?' && (e.preventDefault(), onClose())}>
+      {/* ? opened it, so ? closes it; and goes no further, or the review would open it again */}
+      <div className="help-panel ov-card" tabIndex={-1} onKeyDown={(e) => e.key === '?' && (e.preventDefault(), e.stopPropagation(), onClose())}>
         <div className="ov-head">
           <h2 className="ov-title">Keyboard shortcuts</h2>
           <IconButton icon={Icon.close} label="Close (Esc)" onClick={onClose} />
@@ -124,6 +125,10 @@ export function Help({ open, onClose }: { open: boolean; onClose: () => void }) 
             </div>
           ))}
         </div>
+        <p className="help-name">
+          <Logo size={16} />
+          lods: review, like old days
+        </p>
       </div>
     </Overlay>
   )

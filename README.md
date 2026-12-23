@@ -4,7 +4,9 @@
 
 # lods
 
-**Your agent wrote 4,000 lines. Now review them without losing your place.**
+### review **L**ike **O**ld **D**ay**S**
+
+**Your agent wrote 4,000 lines. Now read them, one file at a time.**
 
 Local, keyboard-first code review for git. One file at a time, comments that
 follow their code, go to definition, and a loop your coding agent can close.
@@ -33,9 +35,18 @@ comment, `?` for the rest. No account, and nothing is uploaded.
 
 Reading code is the job now, and the tools for it did not keep up. A pull
 request page needs a push first, slows down on the diffs that need the most
-care, and cannot take you to a definition. lods stands for *like old days*: it
-brings back the focus of Gerrit and an editor, on your machine, before anything
-is pushed.
+care, and cannot take you to a definition. lods runs on your machine, before
+anything is pushed.
+
+## The name
+
+Review, **l**ike **o**ld **d**ay**s**. Before the endless page of diffs there
+was a printout, a pen and a quiet half hour. You read one file, wrote in the
+margin, turned the page. When the last one was done, you were done.
+
+lods brings that back, and keeps what the old days did not have: your editor's
+understanding of the code, comments that move with it, and an agent to do the
+corrections.
 
 ## What you get
 

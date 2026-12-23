@@ -20,7 +20,7 @@ const { values, positionals } = parseArgs({
 })
 
 if (values.help) {
-  console.log(`lods — local, keyboard-first code review
+  console.log(`lods: review, like old days. Local, keyboard-first code review for git.
 
 Usage: lods [base] [options]
 

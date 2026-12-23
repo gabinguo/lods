@@ -25,6 +25,8 @@
 
 /* ---- Keyboard shortcuts: grouped by task, two columns ---- */
 .help-panel { display: flex; flex-direction: column; width: min(640px, 92vw); max-height: calc(100vh - 2 * var(--s4)); }
+.help-name { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 10px; border-top: 1px solid var(--line);
+  font-size: var(--t-sm); color: var(--faint); }
 .help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; padding: 16px 18px 18px; overflow: auto; }
 .help-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .help-group h3 { margin: 0 0 4px; font-size: var(--t-xs); font-weight: 600; color: var(--faint); }
