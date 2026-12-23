@@ -2,7 +2,8 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, cpSync } from 'node:fs'
 import { join } from 'node:path'
-import { fixture, here, work } from './fixtures.mjs'
+import { recorder, serverEnv } from './coverage-rig.mjs'
+import { fixture, here, runs } from './fixtures.mjs'
 
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((f) => f && existsSync(f))
 if (!CHROME) throw new Error('no Chrome found: set CHROME to its path')
@@ -12,23 +13,29 @@ const reap = () => { for (const c of live) c.kill('SIGKILL') }
 process.on('exit', reap); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1))
 setTimeout(() => { console.error('rig: 100s limit, stopping'); process.exit(2) }, 100_000).unref()
 export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', width = 1440, height = 900, dark = false, build = process.env.LODS_BUILD ?? join(here, '../dist'), keep = false, scale = 1, cwd: own = null, claude = join(here, 'fake-claude.mjs') } = {}) {
-  const run = join(work, 'runs', name); if (!keep) rmSync(run, { recursive: true, force: true }); mkdirSync(run, { recursive: true })
+  const run = join(runs, name); if (!keep) rmSync(run, { recursive: true, force: true }); mkdirSync(run, { recursive: true })
   // small fixture: a private copy, so files can be edited. big: shared, do not edit it
   let cwd = own ?? fixture(repo)
   if (!own && repo !== 'big') { const copy = join(run, 'review-demo'); if (!existsSync(copy)) cpSync(cwd, copy, { recursive: true }); cwd = copy }
-  const srv = spawn('node', [join(build, 'cli.js'), ...(base ? [base] : []), '--no-open'], { cwd, env: { ...process.env, LODS_STATE: join(run, 'state'), LODS_CLAUDE: claude } }); live.add(srv)
+  const srv = spawn('node', [join(build, 'cli.js'), ...(base ? [base] : []), '--no-open'], { cwd, env: { ...process.env, LODS_STATE: join(run, 'state'), LODS_CLAUDE: claude, ...serverEnv() } }); live.add(srv)
   let out = ''; srv.stdout.on('data', (d) => (out += d)); srv.stderr.on('data', (d) => (out += d))
   for (let i = 0; i < 200 && !/running at (\S+)/.test(out); i++) await wait(50)
   const url = /running at (\S+)/.exec(out)?.[1]; if (!url) throw new Error('server: ' + out)
   const prof = join(run, 'chrome'); rmSync(prof, { recursive: true, force: true })
-  const ch = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--no-first-run', '--hide-scrollbars', `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' }); live.add(ch)
+  // a CI machine has no mouse, and would be shown the layout for touch
+  const mouse = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'
+  const ch = spawn(CHROME, ['--headless=new', mouse, '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--no-first-run', '--hide-scrollbars', `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' }); live.add(ch)
   const portFile = join(prof, 'DevToolsActivePort'); for (let i = 0; i < 200 && !existsSync(portFile); i++) await wait(50)
   await wait(100); const port = readFileSync(portFile, 'utf8').split('\n')[0]
   const tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page')
   const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r))
   let id = 0; const pend = new Map(), errors = []
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { const p = pend.get(d.id); pend.delete(d.id); d.error ? p[1](new Error(d.error.message)) : p[0](d.result) } else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text); else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') errors.push(d.params.args.map((a) => a.value ?? a.description).join(' ')) }
-  const cdp = (method, params = {}) => new Promise((r, j) => { pend.set(++id, [r, j]); ws.send(JSON.stringify({ id, method, params })) })
+  const send = (method, params = {}) => new Promise((r, j) => { pend.set(++id, [r, j]); ws.send(JSON.stringify({ id, method, params })) })
+  const coverage = recorder(send)
+  // leaving a page throws away what it recorded, so that is saved first
+  const cdp = async (method, params = {}) => { if (/^Page\.(navigate|reload)/.test(method) || /\blocation\b/.test(params.expression ?? '')) await coverage.save(); return send(method, params) }
+  await coverage.start()
   await cdp('Runtime.enable'); await cdp('Page.enable')
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] })
@@ -53,7 +60,7 @@ export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', widt
     async size(w, h) { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await wait(200) },
     api: (path, method = 'GET', body) => fetch(url + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json()),
     async state() { return p.eval(`({file:document.querySelector('.main .file')?.id.slice(5),hunk:document.querySelector('.ab-hunk')?.innerText,left:document.querySelector('.side-progress p')?.innerText.replace(/\\s+/g,' '),next:document.querySelector('.ab-next')?.innerText,go:document.querySelector('.ab-go')?.innerText.replace(/\\s+/g,' '),scroll:Math.round(document.querySelector('.main .scroll')?.scrollTop??-1),toast:document.querySelector('.notice')?.innerText,focus:document.activeElement?.className||document.activeElement?.tagName})`) },
-    async stop() { ws.close(); srv.kill(); ch.kill('SIGKILL'); live.delete(srv); live.delete(ch); await wait(100) },
+    async stop() { await coverage.save(); const gone = new Promise((r) => srv.once('close', r)); ws.close(); srv.kill(); await Promise.race([gone, wait(3000)]); ch.kill('SIGKILL'); live.delete(srv); live.delete(ch) },
   }
   await p.goto(); return p
 }

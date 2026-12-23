@@ -10,6 +10,9 @@ export const here = dirname(fileURLToPath(import.meta.url))
 /** real path: macOS reaches its temp folder through a link, and git answers with the real one */
 export const work = join(realpathSync(tmpdir()), 'lods-e2e')
 
+/** where the tests of one run keep their copies: two runs at once must not clear each other's */
+export const runs = process.env.LODS_E2E_RUNS ?? join(work, 'runs')
+
 // this repository as it was at one commit: the tests name its files and lines, so it must not move
 const PINNED = 'f459ec1868284e646dcff22db7b3fe7104b19aeb'
 const git = (cwd, ...args) =>
@@ -23,6 +26,9 @@ function branch(dir) {
   }
   git(here, 'clone', '-q', '--no-checkout', resolve(here, '..'), dir)
   git(dir, 'checkout', '-q', '-B', 'master', PINNED)
+  // only what is pinned: branches that come and go in this clone must not show up in a test
+  git(dir, 'remote', 'remove', 'origin')
+  for (const b of git(dir, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').toString().trim().split('\n')) if (b !== 'master') git(dir, 'branch', '-qD', b)
 }
 
 /** 400 changed files in a project of 20000 */

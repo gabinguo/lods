@@ -21,6 +21,7 @@
     "start": "node dist/cli.js",
     "test": "tsx test.ts",
     "e2e": "npm run build && node e2e/run.mjs",
+    "coverage": "node e2e/coverage.mjs",
     "demo": "npm run build && node e2e/demo/record.mjs",
     "check": "npm run typecheck && npm test"
   },
@@ -38,6 +39,7 @@
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^6.0.1",
     "concurrently": "^9.1.2",
+    "monocart-coverage-reports": "^3.3.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tsx": "^4.19.4",

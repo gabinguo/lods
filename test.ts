@@ -8,6 +8,9 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// the renderer reads the browser's user agent as it loads, and Node has no navigator before 21
+;(globalThis as { navigator?: unknown }).navigator ??= { userAgent: 'node' }
+
 // Every failed check is reported, not only the first: one broken section must
 // not hide what else broke. A failure that leaves later code without the value
 // it needs still stops the run, and what was collected is printed on the way out.
@@ -369,8 +372,6 @@ assert.deepEqual(await (await createApp({ clientDir: repo, base: null }).request
 
 // --- the overview ruler marks changed runs and selection matches at their real line numbers ---
 {
-  // the renderer reads the browser's user agent as it loads, and Node has no navigator before 21
-  ;(globalThis as { navigator?: unknown }).navigator ??= { userAgent: 'node' }
   const { parsePatchFiles } = await import('@pierre/diffs')
   const { changeSpans, matchSpans, changeBlocks } = await import('./src/ui/rulerSpans.js')
   const patch = [
@@ -713,7 +714,7 @@ assert.equal((await listCommits('HEAD~1'))[0].subject, 'second-for-base')
   // --- a language server that died is started again by the next request ---
   const fake = join(stateHome, 'fake-lsp.cjs')
   writeFileSync(fake, `
-    let buf = Buffer.alloc(0)
+    let buf = Buffer.alloc(0), asked
     const send = (m) => { const b = JSON.stringify({ jsonrpc: '2.0', ...m }); process.stdout.write('Content-Length: ' + Buffer.byteLength(b) + '\\r\\n\\r\\n' + b) }
     process.stdin.on('data', (d) => {
       buf = Buffer.concat([buf, d])
@@ -725,13 +726,14 @@ assert.equal((await listCommits('HEAD~1'))[0].subject, 'second-for-base')
         const m = JSON.parse(buf.subarray(i + 4, i + 4 + n).toString())
         buf = buf.subarray(i + 4 + n)
         if (m.method === 'initialize') send({ id: m.id, result: { capabilities: {} } })
-        // one answer, then crash
-        if (m.method === 'textDocument/hover') { send({ id: m.id, result: { contents: 'pid ' + process.pid } }); setTimeout(() => process.exit(1), 20) }
+        // it asks for its settings, gives one answer with them in it, then crashes
+        if (m.method === 'textDocument/hover') { asked = m.id; send({ id: 'cfg', method: 'workspace/configuration', params: { items: [{ section: 'toy.deep' }, { section: 'toy.deep.none' }] } }) }
+        if (m.id === 'cfg') { send({ id: asked, result: { contents: 'pid ' + process.pid + ' ' + JSON.stringify(m.result) } }); setTimeout(() => process.exit(1), 20) }
       }
     })
   `)
   const lspConfig = join(stateHome, 'lods-lsp.json')
-  writeFileSync(lspConfig, JSON.stringify({ languages: { fake: { command: [process.execPath, fake], extensions: ['.fake'] } } }))
+  writeFileSync(lspConfig, JSON.stringify({ languages: { fake: { command: [process.execPath, fake], extensions: ['.fake'], settings: { toy: { deep: 'yes' } } } } }))
   write('x.fake', 'hello\n')
   const withLsp = createApp({ clientDir: repo, base: null, config: lspConfig })
   const hover = async () => {
@@ -740,6 +742,7 @@ assert.equal((await listCommits('HEAD~1'))[0].subject, 'second-for-base')
   }
   const before = await hover()
   assert.equal(before.status, 200, 'the server answers while it is alive')
+  assert.match(before.text!, /\["yes",null\]/, 'and is given the settings it asks for by name')
   await new Promise((r) => setTimeout(r, 300))
   const after = await hover()
   assert.equal(after.status, 200, 'and a request after it crashed gets a new one')
@@ -811,6 +814,46 @@ else {
   assert.equal((await post({ question: 'x' }, exposed)).status, 403, 'and it is off when others can reach the server')
   delete process.env.LODS_CLAUDE
   rmSync(join(repo, 'asked.txt'))
+}
+
+// --- which Python a project uses, asked in the order a developer would expect ---
+{
+  const { findPython, loadConfig } = await import('./src/config.js')
+  const home = mkdtempSync(join(tmpdir(), 'lods-py-'))
+  const env = (dir: string) => (mkdirSync(join(dir, 'bin'), { recursive: true }), writeFileSync(join(dir, 'bin/python'), ''), dir)
+  const kept = { VIRTUAL_ENV: process.env.VIRTUAL_ENV, CONDA_PREFIX: process.env.CONDA_PREFIX, PATH: process.env.PATH }
+  delete process.env.VIRTUAL_ENV
+  delete process.env.CONDA_PREFIX
+  assert.deepEqual(findPython(home, undefined), {}, 'none is a fair answer')
+  env(join(home, 'venv'))
+  assert.equal(findPython(home, undefined).venv, join(home, 'venv'), 'a virtualenv in the project is found by its usual name')
+  process.env.CONDA_PREFIX = env(join(home, 'conda'))
+  assert.equal(findPython(home, undefined).interpreter, join(home, 'conda/bin/python'), 'the one activated in the shell comes first')
+  assert.equal(findPython(home, { venv: 'mine' }).interpreter, join(home, 'mine/bin/python'), 'and the config before that')
+  assert.deepEqual(findPython(home, { interpreter: '/opt/python3' }), { interpreter: '/opt/python3' }, 'an absolute path is taken as it is')
+
+  // with pyright on PATH, a repository with Python in it needs no config; without, the answer names the fix
+  write('tool.py', 'x = 1\n')
+  git('add', 'tool.py')
+  const tools = join(home, 'tools')
+  mkdirSync(tools)
+  process.env.PATH = `${tools}:/usr/bin:/bin`
+  assert.equal(loadConfig(repo).languages?.python, undefined, 'no pyright, no Python server')
+  const bare = createApp({ clientDir: repo, base: null })
+  const lookup = async (path: string) => (await bare.request(`/api/lang/definition?path=${path}&line=1&col=0`)).json()
+  assert.match((await lookup('tool.py')).error, /needs pyright, which is not on PATH/, 'a Python file says what to install')
+  assert.match((await lookup('tool.zig')).error, /No language server for \.zig files/, 'any other says where to name one')
+  writeFileSync(join(tools, 'pyright-langserver'), '#!/bin/sh\n', { mode: 0o755 })
+  const python = loadConfig(repo).languages?.python
+  assert.deepEqual(python?.command, ['pyright-langserver', '--stdio'], 'pyright is wired up by itself')
+  assert.equal((python?.settings as { python: { pythonPath: string } }).python.pythonPath, join(home, 'conda/bin/python'), 'against the environment found')
+  const metaOf = async () => (await (await createApp({ clientDir: repo, base: null }).request('/api/meta')).json()).environments
+  assert.ok((await metaOf()).some((e: { detail: string }) => e.detail === join(home, 'conda/bin/python')), 'and the page can say which one')
+  git('rm', '-qf', '--cached', 'tool.py')
+  rmSync(join(repo, 'tool.py'))
+  rmSync(home, { recursive: true })
+  for (const [k, v] of Object.entries(kept)) if (v === undefined) delete process.env[k]
+  else process.env[k] = v
 }
 
 process.chdir(tmpdir())

@@ -1,0 +1,15 @@
+import { start } from '../rig.mjs'; import { open } from '../lib/writing-lib.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-settings' }); const page = async (t) => { await p.clickText(t, '.settings button'); }
+await p.key(','); await p.until(`document.querySelector('.settings[open]')`)
+await p.clickText('Dark', '.settings .segmented button'); await p.until(`document.documentElement.dataset.theme === 'dark'`); await p.clickText('System', '.settings .segmented button'); await p.until(`!document.documentElement.dataset.theme`); await p.clickText('Light', '.settings .segmented button'); await p.until(`document.documentElement.dataset.theme === 'light'`)
+await p.clickText('Unified', '.settings .segmented button'); await p.clickText('Wrap', '.settings .segmented button'); await p.until(`(await (await fetch('/api/prefs')).json()).wrapLines === true`)
+const pick = (label, v) => p.eval(`const s = document.querySelector('.settings select[aria-label="${label}"]'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1`)
+await pick('Syntax theme for light mode', 'solarized-light'); await pick('Syntax theme for dark mode', 'dracula'); await p.until(`/restore it/.test(document.querySelector('.settings').innerText)`); await p.clickText('restore it'); await p.until(`!/restore it/.test(document.querySelector('.settings').innerText)`)
+// the project's own values can be overridden, and given back
+await page('Review'); await p.until(`document.querySelector('.settings input[type=number]')`); await p.eval(`const i = document.querySelector('.settings input[type=number]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '20'); i.dispatchEvent(new Event('input', { bubbles: true })); return 1`)
+await p.until(`/This project sets 500 lines/.test(document.querySelector('.settings').innerText)`); await p.eval(`(document.querySelector('.settings input[type=checkbox]').click(), 1)`); await p.until(`/This project sets off/.test(document.querySelector('.settings').innerText)`)
+await p.key('Escape'); await p.until(`!document.querySelector('dialog[open]')`); await open(p, 'src/ui/components/Settings.tsx').catch(() => {}); await p.until(`/This is a large change/.test(document.querySelector('.main').innerText)`)
+await p.key(','); await page('Review'); for (let i = 0; i < 2; i++) { await p.clickText('use the project value'); await p.wait(150) } await p.until(`!/Overridden/.test(document.querySelector('.settings').innerText)`)
+await pick('Review base', ''); await p.until(`(await (await fetch('/api/meta')).json()).base === null`)
+await page('Project'); await p.until(`/nothing excluded/.test(document.querySelector('.settings').innerText)`); await p.clickText('Keyboard shortcuts', '.settings button'); await p.until(`document.querySelector('.help[open]')`); assert.match(await p.eval(`document.querySelector('.help').innerText`), /review, like old days/)
+await p.key('?'); await p.until(`!document.querySelector('dialog[open]')`); assert.deepEqual(p.errors, []); await p.stop()

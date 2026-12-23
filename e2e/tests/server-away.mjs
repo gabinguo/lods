@@ -1,0 +1,11 @@
+import { start } from '../rig.mjs'; import { open } from '../lib/writing-lib.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-server-away' }); await p.cdp('Network.enable'); const block = (urls) => p.cdp('Network.setBlockedURLs', { urls })
+// gone in the middle of a review: said in the bar, and taken back when it answers again
+await block(['*/api/*']); await p.until(`/Server not answering/.test(document.querySelector('.action-bar').innerText)`, 12000); await p.key('v'); await p.until(`/Server not answering, 1 change/.test(document.querySelector('.action-bar').innerText)`, 8000); await block([]); await p.until(`!/not answering|not saved/.test(document.querySelector('.action-bar').innerText)`, 20000)
+await p.until(`Object.values(await (await fetch('/api/viewed')).json()).flat().length === 1`)
+// a failed delete keeps the thread and says so
+const c = await p.api('/api/comments', 'POST', { filePath: 'README.md', side: 'additions', lineNumber: 1, lineContent: '', body: 'stay', commit: 'all', status: 'open' }); await p.goto(); await open(p, 'README.md'); const t = `#comment-${c.id}`; await p.until(`document.querySelector('${t}')`); await block([`*/api/comments/${c.id}`]); await p.eval(`(document.querySelector('${t} [aria-label="Delete this comment"]').click(), 1)`); await p.until(`document.querySelector('${t} [aria-label="Delete this comment for good"]')`); await p.eval(`(document.querySelector('${t} [aria-label="Delete this comment for good"]').click(), 1)`); await p.until(`/Could not delete that comment/.test(document.querySelector('.notice')?.innerText)`); assert.ok(await p.eval(`!!document.querySelector('${t}')`)); await block([])
+// preferences written by an older lods are still read when the server has none
+await p.eval(`(localStorage.setItem('theme', 'dark'), localStorage.setItem('wrapLines', 'true'), 1)`); await block(['*/api/prefs']); await p.goto(); await p.until(`document.documentElement.dataset.theme === 'dark'`)
+// never there at all: the page says so instead of loading forever
+await block(['*/api/meta']); await p.cdp('Page.navigate', { url: p.url }); await p.until(`document.querySelector('.center.error')?.innerText.length > 5`, 12000); await p.stop()

@@ -1,0 +1,11 @@
+import { start, answered } from '../lib/side-lib.mjs'; import { open } from '../lib/writing-lib.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-thread-refusals' }); const F = 'src/ui/useStored.ts'; await p.cdp('Network.enable'); const block = (urls) => p.cdp('Network.setBlockedURLs', { urls })
+const c = await p.api('/api/comments', 'POST', { filePath: F, side: 'additions', lineNumber: 6, body: 'why', commit: 'all', status: 'open' }); await answered(p, 'Because.'); await open(p, F); const t = `#comment-${c.id}`; await p.until(`document.querySelector('${t}')?.getBoundingClientRect().height`)
+// copied, and said so for a moment
+await p.hover('.ask-turn'); await p.click('[aria-label="Copy this answer as Markdown"]'); await p.until(`document.querySelector('.ask-turn .said')`); assert.equal(await p.eval(`navigator.clipboard.readText()`), 'Because.'); await p.until(`!document.querySelector('.ask-turn .said')`)
+// r answers the thread ] went to; a reply that could not be saved comes back with its text
+await p.eval(`(document.activeElement.blur(), 1)`); await p.key(']'); await p.wait(400); await p.key('r'); await p.until(`document.activeElement?.closest('${t}')`); await p.type('it is needed'); await block([`*/api/comments/${c.id}*`]); await p.key('Enter', { shift: true }); await p.until(`document.querySelector('${t} textarea')?.value === 'it is needed'`)
+await p.until(`document.querySelector('.notice, ${t} .box-error, ${t} [role=alert]')`); await block([]); await p.click(`${t} textarea`); await p.key('Enter', { shift: true }); await p.until(`(await (await fetch('/api/comments')).json())[0].replies?.[0]?.body === 'it is needed'`); await p.until(`!document.querySelector('${t} textarea')`)
+// a clipboard that refuses is not taken for a copy
+await p.eval(`(navigator.clipboard.writeText = () => Promise.reject(new Error('denied')), 1)`); await p.hover(t); await p.click(`${t} [aria-label^="Copy this comment"]`); await p.until(`/Could not copy/.test(document.querySelector('${t}').innerText)`); await p.hover('.ask-turn'); await p.click('[aria-label="Copy this answer as Markdown"]'); await p.until(`/Could not copy/.test(document.querySelector('.ask-turn').innerText)`)
+assert.deepEqual(p.errors.filter((e) => !/Failed to fetch/.test(e)), []); await p.stop()

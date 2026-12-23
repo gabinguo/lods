@@ -1,0 +1,9 @@
+import { start, open, boxes } from '../lib/writing-lib.mjs'; import assert from 'node:assert/strict'
+const p = await start({ name: 'e2e-comment-preview' }); await open(p, 'src/ui/useStored.ts'); await p.key('n'); await p.key('c'); await p.until(`document.activeElement?.closest('.comment-box')`)
+await p.clickText('Preview', '.comment-box [role=tab]'); await p.until(`/Nothing to preview/.test(document.querySelector('.comment-box').innerText)`); await p.key('ArrowLeft'); await p.until(`!document.querySelector('.comment-box textarea').hidden && document.activeElement.innerText === 'Write'`)
+await p.key('S', { shift: true }); assert.ok(!await p.eval(`document.querySelector('.notice')?.innerText`), 'a letter on a tab is not a review shortcut')
+await p.click('.comment-box textarea'); await p.type('Use **one** of:\n- `a`\n- [b](https://example.com)\n\n```\ncode\n```'); await p.clickText('Preview', '.comment-box [role=tab]'); await p.until(`document.querySelector('.comment-box-preview strong')?.innerText === 'one'`)
+assert.equal(await p.eval(`[document.querySelectorAll('.comment-box-preview li').length, document.querySelector('.comment-box-preview a').href, document.querySelector('.comment-box-preview pre').innerText].join()`), '2,https://example.com/,code'); await p.key('Home'); await p.until(`!document.querySelector('.comment-box textarea').hidden`); await p.key('End'); await p.until(`document.querySelector('.comment-box-preview')`); await p.key('Home')
+// text is thrown away only on the second Esc
+await p.click('.comment-box textarea'); await p.key('Escape'); assert.equal((await boxes(p)).length, 1); await p.until(`/Esc|discard/i.test(document.querySelector('.comment-box-foot').innerText)`); await p.key('Escape'); await p.until(`!document.querySelector('.comment-box')`)
+assert.deepEqual(p.errors, []); await p.stop()
