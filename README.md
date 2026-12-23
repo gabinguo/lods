@@ -12,6 +12,7 @@ Local, keyboard-first code review for git. One file at a time, comments that
 follow their code, go to definition, and a loop your coding agent can close.
 
 [![CI](https://github.com/gabinguo/lods/actions/workflows/ci.yml/badge.svg)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgabinguo%2Flods%2Fbadges%2Fcoverage.json)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f62d6)](LICENSE)
 [![Node 20+](https://img.shields.io/badge/node-20%2B-1a7f37)](https://nodejs.org)
 

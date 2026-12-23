@@ -41,3 +41,27 @@ jobs:
         with:
           name: coverage
           path: coverage/report
+
+  # the number on the README's badge, kept on a branch of its own
+  badge:
+    needs: coverage
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: badge
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: report
+      - env:
+          REPO: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          git clone -q --depth 1 --branch badges "$REPO" badges || git init -q -b badges badges
+          cp report/badge.json badges/coverage.json
+          cd badges
+          git add coverage.json
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'chore: coverage badge'
+          git push -q "$REPO" badges

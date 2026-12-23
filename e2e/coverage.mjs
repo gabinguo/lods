@@ -1,6 +1,6 @@
 // npm run coverage: test.ts and the browser tests together, counted against src
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { CoverageReport } from 'monocart-coverage-reports'
 import { here } from './fixtures.mjs'
@@ -67,6 +67,8 @@ if (at > 0) for (const f of counted) if (f.missed.length && f.path.includes(proc
 // what is reached stays reached: CI fails below this
 const FLOOR = 98
 console.log(`\n${percent.toFixed(2)}% of the lines ran: ${total - missed} of ${total}. The report is in coverage/report/index.html`)
+// what the README's badge shows, in the form shields.io reads. Cut, not rounded: 99.96 is not 100
+writeFileSync(join(out, 'report/badge.json'), JSON.stringify({ schemaVersion: 1, label: 'coverage', message: `${Math.floor(percent * 10) / 10}%`, color: '1a7f37' }))
 if (percent < FLOOR) {
   console.error(`at least ${FLOOR}% are expected: npm run coverage -- --report --missing lists the rest`)
   process.exitCode = 1
