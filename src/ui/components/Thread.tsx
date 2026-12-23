@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Comment } from '../../types'
 import { CommentBox } from './CommentBox'
 import { Markdown } from './Markdown'
@@ -64,8 +64,8 @@ export function Thread({ comment: c, current, onUpdate, onReply, onDelete }: Pro
   // collapsible by hand, because a long thread you have read is in the way too.
   const [collapsed, setCollapsed] = useState(resolved && mode === 'view')
 
-  // r and e from the keyboard, aimed at this thread by the review
-  useEffect(() => {
+  // r and e from the keyboard, aimed at this thread by the review: heard from the moment it is on screen
+  useLayoutEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ id: string; mode: 'reply' | 'edit' }>).detail
       if (d.id !== c.id) return

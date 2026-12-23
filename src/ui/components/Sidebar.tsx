@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import type { Comment, Meta } from '../../types'
 import type { Placed } from '../anchor'
@@ -158,10 +158,11 @@ export function Sidebar(p: Props) {
   }, [p.filter])
   // the / key asks for the field, sometimes before the side bar itself is there;
   // an old request must not open it again each time the side bar comes back
-  useEffect(() => {
+  // before the next key is heard: a letter typed right after / belongs in the field, and outside it is a shortcut
+  useLayoutEffect(() => {
     if (p.findFile > Date.now() - 1000) setFinding(p.findFile)
   }, [p.findFile])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (finding) filterRef.current?.focus()
   }, [finding])
   // The comments panel shows one side of the review at a time: what still needs
