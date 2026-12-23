@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Comment } from '../../types'
 import { Icon } from '../icons'
 import { StatusChip } from './ui'
@@ -56,16 +56,6 @@ export function CommentMenu({ at, threads, current, onPick, onClose }: Props) {
   const width = 320
   const x = Math.max(8, Math.min(at.x - width / 2, window.innerWidth - width - 8))
   const y = Math.max(8, Math.min(at.y, window.innerHeight - Math.min(threads.length * 30 + 40, 320)))
-
-  // the card's right edge is one of them: the overview strip past it is drawn
-  // above the file header the menu opens from, and would cover its last column
-  useLayoutEffect(() => {
-    const el = ref.current
-    const card = el?.closest('.file')?.getBoundingClientRect()
-    if (!el || !card) return
-    const r = el.getBoundingClientRect()
-    if (r.right > card.right) el.style.left = `${Math.max(8, r.left - (r.right - card.right))}px`
-  }, [x])
 
   return (
     <div className="dropdown comment-menu" role="menu" aria-label="Comments in this file" style={{ left: x, top: y, width }} ref={ref} onKeyDown={onMenuKey}>

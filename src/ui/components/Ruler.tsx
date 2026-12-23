@@ -15,7 +15,14 @@ import { changeSpans, matchSpans, type Kind, type Span } from '../rulerSpans'
  */
 
 /** type errors per file, published by each card so the ruler need not fetch them again */
-export const diagsByPath = new Map<string, Diagnostic[]>()
+const diagsByPath = new Map<string, Diagnostic[]>()
+const DIAGS_EVENT = 'lods-diagnostics'
+export function publishDiags(path: string, diags: Diagnostic[] | null) {
+  if (diags) diagsByPath.set(path, diags)
+  else diagsByPath.delete(path)
+  // they come seconds after the diff, long after the marks were placed
+  document.dispatchEvent(new Event(DIAGS_EVENT))
+}
 
 interface Mark { top: number; height: number; kind: Kind }
 type LinePos = { top: number; height: number } | undefined
@@ -49,7 +56,7 @@ export function Ruler({ files, comments }: Props) {
   const [path, setPath] = useState<string | null>(null)
   const [view, setView] = useState({ top: 0, height: 0, right: 0 })
   const [marks, setMarks] = useState<Mark[]>([])
-  const [matchVersion, setMatchVersion] = useState(0)
+  const [marksVersion, setMarksVersion] = useState(0)
   const strip = useRef<HTMLDivElement>(null)
 
   const scroller = () => document.querySelector<HTMLElement>('.main .scroll')
@@ -79,14 +86,16 @@ export function Ruler({ files, comments }: Props) {
     const grow = new ResizeObserver(track)
     if (sc?.firstElementChild) grow.observe(sc.firstElementChild)
     const settle = setTimeout(track, 500)
-    const bump = () => setMatchVersion((v) => v + 1)
+    const bump = () => setMarksVersion((v) => v + 1)
     document.addEventListener(MATCH_EVENT, bump)
+    document.addEventListener(DIAGS_EVENT, bump)
     return () => {
       sc?.removeEventListener('scroll', track)
       window.removeEventListener('resize', track)
       grow.disconnect()
       clearTimeout(settle)
       document.removeEventListener(MATCH_EVENT, bump)
+      document.removeEventListener(DIAGS_EVENT, bump)
     }
   }, [track, files])
 
@@ -122,7 +131,7 @@ export function Ruler({ files, comments }: Props) {
     // the renderer settles real row heights a moment after painting; measure again once it has
     const t = setTimeout(measure, 400)
     return () => clearTimeout(t)
-  }, [path, files, comments, virtualizer, matchVersion])
+  }, [path, files, comments, virtualizer, marksVersion])
 
   const go = (e: PointerEvent<HTMLDivElement>) => {
     const sc = scroller()

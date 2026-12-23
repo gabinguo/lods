@@ -637,8 +637,9 @@ function insideRepo(path: string): boolean {
 
 export function startServer(opts: { port: number; host: string; clientDir: string; base: string | null; config?: string }) {
   const app = createApp(opts)
-  return new Promise<number>((resolve) => {
-    serve({ fetch: app.fetch, port: opts.port, hostname: opts.host }, (info) => resolve(info.port))
+  return new Promise<number>((resolve, reject) => {
+    // an address this machine does not have, or a port it may not open
+    serve({ fetch: app.fetch, port: opts.port, hostname: opts.host }, (info) => resolve(info.port)).once('error', reject)
   })
 }
 

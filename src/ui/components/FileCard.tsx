@@ -26,7 +26,7 @@ import { diffStat } from '../diffStat'
 import { hunkSpans, viewedHunks } from '../viewed'
 import { MATCH_HIGHLIGHT, rowsPainted } from '../selectionMatches'
 import { FIND_CURRENT, FIND_HIGHLIGHT } from './FindBar'
-import { diagsByPath } from './Ruler'
+import { publishDiags } from './Ruler'
 
 type Anno = Placed | { box: Box } | { diag: Diagnostic } | { hunk: string; nth: number }
 
@@ -409,8 +409,8 @@ export const FileCard = memo(function FileCard(props: Props) {
   }, [file, diags])
   const errors = inDiff.filter((d) => d.severity === 'error').length
   useEffect(() => {
-    diagsByPath.set(file.name, inDiff)
-    return () => void diagsByPath.delete(file.name)
+    publishDiags(file.name, inDiff)
+    return () => publishDiags(file.name, null)
   }, [file.name, inDiff])
 
   // A file with one hunk has nothing to tick but the file itself.

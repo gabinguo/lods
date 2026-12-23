@@ -53,22 +53,13 @@ export function StatusChip({ status }: { status: Comment['status'] }) {
   return <span className={`chip chip-${status}`}>{status === 'open' ? 'Open' : status === 'draft' ? 'Draft' : 'Resolved'}</span>
 }
 
-/** how many comments something holds; a button when it can take you to them */
-export function CommentCount({ n, title, answered, onClick }: { n: number; title?: string; /** one of them has an answer waiting on you */ answered?: boolean; onClick?: (e: React.MouseEvent) => void }) {
-  const inner = (
-    <>
+/** how many comments something holds; it takes you to them */
+export function CommentCount({ n, title, answered, onClick }: { n: number; title: string; /** one of them has an answer waiting on you */ answered: boolean; onClick: (e: React.MouseEvent) => void }) {
+  return (
+    <button type="button" className={`count-pill${answered ? ' is-answered' : ''}`} title={title} aria-label={title} onClick={onClick}>
       <Icon.comment size={12} weight="bold" />
       {n}
-    </>
-  )
-  return onClick ? (
-    <button type="button" className={`count-pill${answered ? ' is-answered' : ''}`} title={title} aria-label={title ?? `${n} comment${n === 1 ? '' : 's'}`} onClick={onClick}>
-      {inner}
     </button>
-  ) : (
-    <span className="count-pill" title={title}>
-      {inner}
-    </span>
   )
 }
 

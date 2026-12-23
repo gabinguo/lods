@@ -170,11 +170,6 @@ export async function blameLine(path: string, line: number, rev: string | null):
   }
 }
 
-/** Contents of a git blob, or null when the object is not in the database. */
-export async function blobContent(oid: string): Promise<string | null> {
-  return (await blobContents([oid])).get(oid) ?? null
-}
-
 /**
  * Many blobs from one git process. A review asks for both sides of every file
  * it shows; a `git cat-file` per side was two process spawns per file, and a

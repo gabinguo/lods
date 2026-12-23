@@ -89,7 +89,8 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
   const sized = useRef<number | null>(null)
   useLayoutEffect(() => {
     const t = ref.current
-    if (SIZES_ITSELF || !t || t.hidden) return
+    // nor before its row is drawn: a height of 0 kept from then would pass for one set by hand
+    if (SIZES_ITSELF || !t?.offsetHeight) return
     // a height the reviewer dragged the field to is theirs: stop once it is not the last one set here
     if (sized.current !== null && t.offsetHeight !== sized.current) return
     t.style.height = 'auto'

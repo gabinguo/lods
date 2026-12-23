@@ -110,8 +110,8 @@ export class LspClient {
       this.diagWaiters.delete(uri)
       return
     }
-    // servers ask for config / register capabilities; answer politely
-    if (typeof msg.id === 'number') {
+    // servers ask for config / register capabilities; answer politely. Their ids may be text
+    if (msg.id !== undefined && msg.method) {
       if (msg.method === 'workspace/configuration') {
         const items = (msg.params as { items: { section?: string }[] }).items
         this.send({ id: msg.id, result: items.map((i) => (i.section ? section(this.cfg.settings, i.section) : this.cfg.settings) ?? null) })
