@@ -1,0 +1,10 @@
+name: Something is wrong
+description: lods did something you did not expect
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, description: What you did, what you saw, and what you expected instead. A screenshot helps. }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Your setup, description: "lods version or commit, operating system, browser, and `node --version`" }
+    validations: { required: true }

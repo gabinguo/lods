@@ -1,0 +1,7 @@
+name: An idea
+description: Something that would make reviewing better
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: What are you trying to do, description: The situation while reviewing, before the solution. }
+    validations: { required: true }
