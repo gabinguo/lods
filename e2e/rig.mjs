@@ -8,12 +8,16 @@ import { fixture, here, runs } from './fixtures.mjs'
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((f) => f && existsSync(f))
 if (!CHROME) throw new Error('no Chrome found: set CHROME to its path')
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+// a browser killed a moment ago can still be writing there
+const GONE = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }
 const live = new Set()
 const reap = () => { for (const c of live) c.kill('SIGKILL') }
 process.on('exit', reap); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1))
-setTimeout(() => { console.error('rig: 100s limit, stopping'); process.exit(2) }, 100_000).unref()
+// a shared CI machine runs several tests on slow cores: colours that take 2s at a desk can take 25 there
+const [PATIENCE, LIMIT] = process.env.CI ? [45_000, 240_000] : [15_000, 100_000]
+setTimeout(() => { console.error(`rig: ${LIMIT / 1000}s limit, stopping`); process.exit(2) }, LIMIT).unref()
 export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', width = 1440, height = 900, dark = false, build = process.env.LODS_BUILD ?? join(here, '../dist'), keep = false, scale = 1, cwd: own = null, claude = join(here, 'fake-claude.mjs') } = {}) {
-  const run = join(runs, name); if (!keep) rmSync(run, { recursive: true, force: true }); mkdirSync(run, { recursive: true })
+  const run = join(runs, name); if (!keep) rmSync(run, GONE); mkdirSync(run, { recursive: true })
   // small fixture: a private copy, so files can be edited. big: shared, do not edit it
   let cwd = own ?? fixture(repo)
   if (!own && repo !== 'big') { const copy = join(run, 'review-demo'); if (!existsSync(copy)) cpSync(cwd, copy, { recursive: true }); cwd = copy }
@@ -21,7 +25,7 @@ export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', widt
   let out = ''; srv.stdout.on('data', (d) => (out += d)); srv.stderr.on('data', (d) => (out += d))
   for (let i = 0; i < 200 && !/running at (\S+)/.test(out); i++) await wait(50)
   const url = /running at (\S+)/.exec(out)?.[1]; if (!url) throw new Error('server: ' + out)
-  const prof = join(run, 'chrome'); rmSync(prof, { recursive: true, force: true })
+  const prof = join(run, 'chrome'); rmSync(prof, GONE)
   // a CI machine has no mouse, and would be shown the layout for touch
   const mouse = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'
   const ch = spawn(CHROME, ['--headless=new', mouse, '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--no-first-run', '--hide-scrollbars', `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' }); live.add(ch)
@@ -44,7 +48,7 @@ export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', widt
     url, cwd, cdp, wait, errors, serverLog: () => out,
     async eval(js) { const r = await cdp('Runtime.evaluate', { expression: `(async()=>{${/\breturn\b/.test(js) ? js : 'return (' + js + ')'}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value },
     async goto(u = url) { await cdp('Page.navigate', { url: u }); await p.until(`document.querySelector('.main .file, .empty')`) },
-    async until(expr, ms = 15000) { const t = Date.now(); while (Date.now() - t < ms) { if (await p.eval(`!!(${expr})`).catch(() => false)) return Date.now() - t; await wait(30) } throw new Error('timeout: ' + expr) },
+    async until(expr, ms = PATIENCE) { const t = Date.now(); while (Date.now() - t < ms) { if (await p.eval(`!!(${expr})`).catch(() => false)) return Date.now() - t; await wait(30) } throw new Error('timeout: ' + expr) },
     // real key events. key('v'), key('P',{meta:true}), key('Escape'), key('S',{shift:true})
     async key(k, { meta, shift, alt, ctrl } = {}) { const named = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, ' ': 32 }; const mods = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (meta ? 4 : 0) | (shift ? 8 : 0); const text = k.length === 1 && !meta && !ctrl ? k : k === 'Enter' ? '\r' : undefined; const base = { key: k, code: /^[a-z]$/i.test(k) ? 'Key' + k.toUpperCase() : named[k] ? (k === ' ' ? 'Space' : k) : '', modifiers: mods, windowsVirtualKeyCode: named[k] ?? k.toUpperCase().charCodeAt(0) }; await cdp('Input.dispatchKeyEvent', { type: 'keyDown', text, ...base }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base }); await wait(60) },
     async type(s) { await cdp('Input.insertText', { text: s }); await wait(60) },

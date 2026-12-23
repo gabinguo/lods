@@ -38,7 +38,7 @@ async function lane() {
     if (first.ok) continue
     // a busy machine can fail a test that times a real browser: tried once more, but never silently
     const again = await run(file)
-    ;(again.ok ? flaky : failed).push(`${file}\n${(again.ok ? first : again).out.slice(-1200)}`)
+    ;(again.ok ? flaky : failed).push(`${file}\n${first.out.slice(-1200)}${again.ok ? '' : `\nand the second try:\n${again.out.slice(-1200)}`}`)
   }
 }
 // each test runs a server and a browser of its own, so half the cores leave the machine usable; CI has no one waiting on it
