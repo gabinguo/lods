@@ -9,7 +9,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { compress } from 'hono/compress'
 import { streamSSE } from 'hono/streaming'
 import type { Context } from 'hono'
-import { GitError, blameLine, blobContents, branch, commitDiff, commonDir, gitDir, listCommits, listFiles, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
+import { GitError, blameLine, blobBytes, blobContents, branch, commitDiff, commonDir, gitDir, listCommits, listFiles, listRefs, rangeDiff, rangeEnds, rangeFrom, readWorktreeBytes, readWorktreeFile, repoName, treeDiff, worktreeTree } from './git.js'
 import { CommentStore, PatchsetStore } from './store.js'
 import { TsWorker, tsMissing } from './tsWorker.js'
 import { LspClient } from './lsp.js'
@@ -328,6 +328,30 @@ export function createApp(opts: { clientDir: string; base: string | null; config
     return c.json({ files: wants.map((w) => (w ? read[i++] : null)) })
   })
 
+  /**
+   * One side of a changed picture, as the browser draws it. git names no path
+   * for a binary file the way it does for text, so the id alone has to be in
+   * the diff; the path says the type, and where an unstaged new side is on disk.
+   */
+  app.get('/api/image', async (c) => {
+    const [path, oid, commit] = [c.req.query('path') ?? '', c.req.query('oid') ?? '', c.req.query('commit')]
+    const type = IMAGE_TYPES[extname(path).toLowerCase()]
+    if (!type || !insideRepo(path)) return c.json({ error: 'bad path' }, 400)
+    const fresh = served && served.key === patchKey(commit) && Date.now() - served.at < 10_000
+    const r = fresh ? served! : await sharedPatch(commit)
+    const sides = 'patch' in r ? [...r.patch.matchAll(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/gm)] : []
+    const isNew = sides.some((s) => s[2] === oid)
+    if (!isNew && !sides.some((s) => s[1] === oid)) return c.json({ error: 'not part of the diff being reviewed' }, 404)
+    const blob = await blobBytes(oid)
+    const bytes = blob ?? (isNew ? readWorktreeBytes(path) : null)
+    if (!bytes) return c.json({ error: 'content unavailable' }, 404)
+    return c.body(new Uint8Array(bytes), 200, {
+      'Content-Type': type,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': blob ? 'private, max-age=31536000, immutable' : 'no-store',
+    })
+  })
+
   app.get('/api/comments', (c) => answer(c, store.forReview(review())))
 
   app.post('/api/comments', async (c) => {
@@ -591,6 +615,12 @@ export function createApp(opts: { clientDir: string; base: string | null; config
 function describeEnv(l: { settings?: unknown }): string {
   const py = (l.settings as { python?: { pythonPath?: string } } | undefined)?.python?.pythonPath
   return py ?? ''
+}
+
+/** Pictures a browser draws and git calls binary. An SVG is text, and reads as a diff. */
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon',
 }
 
 const versionKey = (w: { path: string; oldOid: string; newOid: string }) => `${w.path}\0${w.oldOid}\0${w.newOid}`

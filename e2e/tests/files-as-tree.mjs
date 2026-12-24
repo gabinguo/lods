@@ -11,6 +11,10 @@ await p.eval(`(document.querySelector('.dir-row[title="src"]').focus(), 1)`); aw
 // a filter looks inside folded folders, and moving on to a file opens its folder
 await p.eval(`(document.activeElement.blur(), 1)`); await p.key('/'); await p.type('git.ts'); await p.until(`document.querySelector('.file-row[title="src/git.ts"]')`); await p.key('Escape'); await p.until(`!document.querySelector('.file-row[title^="src/"]')`)
 await p.key('j'); await p.until(`document.querySelector('.file-row[aria-current="true"][title^="src/"]')`)
+// one button folds every folder, the inner ones too
+await p.click('[aria-label="Collapse folders"]'); await p.until(`document.querySelector('.dir-row') && !document.querySelector('.dir-row[aria-expanded="true"]') && !document.querySelector('.file-row[title^="src/"]')`)
+await p.click('.dir-row[title="src"]'); await p.until(`document.querySelector('.file-row[title="src/git.ts"]')`); assert.equal(await p.eval(`document.querySelectorAll('.dir-row[aria-expanded="true"]').length`), 1)
+await p.key('j'); await p.until(`document.querySelector('.file-row[aria-current="true"]')`)
 // a viewed file goes to the tree of viewed ones
 const now = await p.eval(`document.querySelector('.file-row[aria-current="true"]').title`); await p.key('v'); await p.until(`document.querySelector('[aria-label="Viewed files"] .dir-row') && document.querySelector('[aria-label="Viewed files"] .file-row')?.title === ${JSON.stringify(now)}`)
 await p.shot('tree')

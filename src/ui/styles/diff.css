@@ -81,6 +81,15 @@
 .file-held strong { font-size: var(--t-lg); font-weight: 600; color: var(--fg); }
 .file-held p { margin: 0; }
 .file-held button { display: inline-flex; align-items: center; gap: var(--s2); height: 28px; margin-top: var(--s3); }
+/* a changed picture, old beside new; the checks behind it show what is transparent */
+.file-pictures { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s4); padding: var(--s4); }
+.file-pictures figure { flex: 1 1 320px; min-width: 0; margin: 0; text-align: center; }
+.file-pictures figcaption { margin-bottom: var(--s2); font-size: var(--t-sm); font-weight: 600; }
+.file-pictures figcaption span { font-weight: 400; color: var(--dim); }
+.file-pictures img { max-width: 100%; max-height: 75vh; border: 1px solid var(--line); background: repeating-conic-gradient(var(--bg2) 0 25%, var(--bg) 0 50%) 0 0 / 16px 16px; }
+.file-pictures figure:has(.picture-gone) { display: flex; flex-direction: column; }
+.picture-gone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); min-height: 160px;
+  border: 1px dashed var(--del); background: var(--del-soft); color: var(--del-ink); font-size: var(--t-lg); font-weight: 600; }
 .gone { padding-top: 12vh; }
 .gone textarea { box-sizing: border-box; width: min(560px, 100%); margin-top: var(--s3); padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r);
   background: var(--bg); color: var(--fg); font: var(--t-md)/1.55 var(--sans); resize: vertical; }

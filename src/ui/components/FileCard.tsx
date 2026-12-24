@@ -639,7 +639,7 @@ export const FileCard = memo(function FileCard(props: Props) {
         </div>
       )}
       {file.hunks.length === 0 ? (
-        <NoText file={file} bytes={props.largeBytes} onOpen={props.onOpenWhole} />
+        <NoText file={file} commit={props.view} bytes={props.largeBytes} onOpen={props.onOpenWhole} />
       ) : (
       <div
         ref={host}

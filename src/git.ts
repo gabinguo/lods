@@ -207,6 +207,14 @@ export function blobContents(oids: string[]): Promise<Map<string, string>> {
   })
 }
 
+/** One blob as it is stored, for a file that is not text; null when git does not hold it. */
+export function blobBytes(oid: string): Promise<Buffer | null> {
+  if (!OID.test(oid)) return Promise.resolve(null)
+  return new Promise((done) => {
+    execFile('git', ['cat-file', 'blob', oid], { encoding: 'buffer', maxBuffer: MAX }, (e, stdout) => done(e ? null : stdout))
+  })
+}
+
 /** True when the repository tracks any file with one of these extensions. */
 export function repoHasExtension(exts: string[]): boolean {
   const patterns = exts.map((e) => `*${e}`)
@@ -306,8 +314,8 @@ export async function listFiles(): Promise<string[]> {
   return [...paths].sort()
 }
 
-/** Read a worktree file, refusing paths that escape the repo. Returns null when missing/binary. */
-export function readWorktreeFile(path: string): string | null {
+/** A worktree file's bytes, refusing paths that escape the repo. Returns null when missing. */
+export function readWorktreeBytes(path: string): Buffer | null {
   const root = repoRoot()
   const abs = resolve(root, path)
   if (!abs.startsWith(root + sep) && abs !== root) return null
@@ -318,11 +326,16 @@ export function readWorktreeFile(path: string): string | null {
     const real = realpathSync(abs)
     const realRoot = realpathSync(root)
     if (!real.startsWith(realRoot + sep)) return null
-    const buf = readFileSync(real)
-    return buf.subarray(0, 8192).includes(0) ? null : buf.toString('utf-8')
+    return readFileSync(real)
   } catch {
     return null
   }
+}
+
+/** The same as text. Returns null when missing/binary. */
+export function readWorktreeFile(path: string): string | null {
+  const buf = readWorktreeBytes(path)
+  return !buf || buf.subarray(0, 8192).includes(0) ? null : buf.toString('utf-8')
 }
 
 /**

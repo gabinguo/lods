@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { FileIcon } from '../fileIcon'
 import { score } from '../fuzzy'
 import { Icon } from '../icons'
+import { IconButton } from './ui'
 import { buildTree, joinOnly, type Dir } from '../tree'
 
 interface Props {
@@ -115,6 +116,7 @@ export function ProjectTree({ paths, changed, current, onOpen }: Props) {
             if (e.key === 'Enter' && hits.length) onOpen(hits[0])
           }}
         />
+        {!term && <IconButton icon={Icon.collapseAll} size={14} className="sm" label="Collapse folders" onClick={() => setOpen(new Set())} />}
       </label>
       <div className="side-body project-tree">
         {paths === null && <p className="side-quiet">Loading…</p>}
