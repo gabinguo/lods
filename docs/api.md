@@ -33,6 +33,7 @@ GET    /api/lang/definition?path&line&col   → [{path, line, col, preview, name
 GET    /api/lang/references?path&line&col
 GET    /api/lang/hover?path&line&col        → {text, docs}
 GET    /api/lang/diagnostics?path           → [{line, col, message, code, severity}]
+GET    /api/image?path&oid&commit?             one side of a changed picture, by its blob id in the diff
 GET    /api/files                           → every project file, tracked or untracked, minus ignored
 GET    /api/file?path                       → {path, text}   (worktree, repo-relative only)
 ```

@@ -75,8 +75,8 @@ the view menu ticks the commits you have read. After the last one it ends the re
 
 A lockfile, or a file with more changed lines than the limit in settings, says
 how big it is instead of opening; `x` shows it anyway. Lockfiles come last in
-the list. A file with no lines to compare says what happened to it: renamed, a
-new mode, binary, or empty. An untracked text file over 1 MB is listed with its
+the list. A changed picture is shown, old beside new. Any other file with no lines
+to compare says what happened to it: renamed, a new mode, binary, or empty. An untracked text file over 1 MB is listed with its
 size and opens in the Reference panel.
 
 Colours, corners and type come from VS Code's own Light Modern and Dark Modern

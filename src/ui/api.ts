@@ -40,6 +40,9 @@ const polled = async <T>(url: string): Promise<T | undefined> => {
 export const forget = (url: string) => tags.delete(url)
 export const diffUrl = (commit: string) => `/api/diff?commit=${encodeURIComponent(commit)}`
 
+/** one side of a changed picture, for an <img> */
+export const imageUrl = (path: string, oid: string, commit: string) => `/api/image?${q({ path, oid, commit })}`
+
 export type Versions = { old: string; new: string } | null
 
 const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
