@@ -228,6 +228,12 @@ export function Sidebar(p: Props) {
       to ? next.add(key) : next.delete(key)
       return next
     })
+  // every folder, the ones inside a folded one too: opening it again shows it folded all the way down
+  const foldAll = () =>
+    setShut(new Set(files.flatMap((f) => {
+      const parts = f.name.split('/').slice(0, -1)
+      return parts.flatMap((_, i) => ['todo', 'done'].map((group) => `${group}:${parts.slice(0, i + 1).join('/')}`))
+    })))
   // the review can move on into a folded folder: it opens
   useEffect(() => {
     if (active) setShut((prev) => new Set([...prev].filter((k) => !active.startsWith(`${k.slice(k.indexOf(':') + 1)}/`))))
@@ -417,6 +423,7 @@ export function Sidebar(p: Props) {
               label={p.scope ? `Review scope: ${p.scope.shown} of ${p.scope.of} files  (o)` : 'Choose which folders are in the review  (o)'}
               onClick={p.onScope}
             />
+            {asTree && !p.filter && <IconButton icon={Icon.collapseAll} label="Collapse folders" onClick={foldAll} />}
             <IconButton icon={asTree ? Icon.asList : Icon.asTree} label={asTree ? 'View as list' : 'View as tree'} onClick={() => setAsTree(!asTree)} />
             <IconButton icon={Icon.project} label="Browse every file of the project" onClick={() => p.onView('project')} />
           </span>

@@ -10,6 +10,7 @@ await p.click('.project-tree .tree-row[title^="README.md"]'); await p.until(`doc
 // search: Enter opens the best match, nothing found says so, Esc clears
 await p.click('[aria-label="Find a project file"]'); await p.type('note.txt'); await p.until(`document.querySelectorAll('.tree-row').length === 1`); await p.key('Enter'); await p.until(`/deep\\/only\\/here\\/note.txt/.test(document.querySelector('.ref-path')?.innerText)`)
 await p.click('[aria-label="Find a project file"]'); await p.type('zzqqzz'); await p.until(`/No file matches/.test(document.querySelector('.project-tree').innerText)`); await p.key('Escape'); await p.until(`document.querySelectorAll('.tree-row').length > 5`)
+await p.until(`document.querySelector('.tree-row[aria-expanded="true"]')`); await p.click('[aria-label="Collapse folders"]'); await p.until(`document.querySelector('.tree-row') && !document.querySelector('.tree-row[aria-expanded="true"]')`)
 await row('logo.bin').catch(() => p.clickText('logo.bin', '.tree-row')); await p.until(`/binary|logo.bin/.test(document.querySelector('.ref-err')?.innerText ?? document.querySelector('.main .file').id)`)
 // the panel is resized by its edge, and Esc closes it
 await p.click('.tree-row[title="LICENSE"]'); await p.until(`document.querySelector('.ref-panel')`); const w = await p.eval(`document.querySelector('.ref-panel').offsetWidth`); const [x, y] = await p.at('.ref-grip'); await p.drag(x, y, x + 60, y); assert.ok(await p.eval(`document.querySelector('.ref-panel').offsetWidth`) < w, 'dragging its edge right narrows it')

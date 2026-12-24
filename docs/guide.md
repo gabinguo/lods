@@ -59,7 +59,8 @@ the view menu ticks the commits you have read. After the last one it ends the re
   ring beside each file fills as you tick its hunks. The button at its foot
   switches to every comment and back.
   **View as tree**, over the queue, groups it by folder, each with its number of
-  files: click a folder to fold it, or use `←` and `→` on it. lods remembers the choice.
+  files: click a folder to fold it, or use `←` and `→` on it, and
+  **Collapse folders** folds them all. lods remembers the choice.
 - **Over the page**: the file's name and size, its comments, and what applies to
   every file: split or unified, **Ask**, and **Finish review**.
 - **Finish review** opens a panel with your progress and what is left, and the

@@ -12,7 +12,6 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowUpIcon,
-  ArrowsInLineVerticalIcon,
   ArrowsOutLineVerticalIcon,
   CaretDownIcon,
   CaretLeftIcon,
@@ -58,7 +57,19 @@ import {
   TreeViewIcon,
   WarningCircleIcon,
   XIcon,
+  IconBase,
+  type Icon as Glyph,
+  type IconWeight,
 } from '@phosphor-icons/react'
+import { createElement as el, forwardRef, type ReactElement } from 'react'
+
+// Phosphor has no picture for this one: drawn after VS Code's, where people know it from
+const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 16, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+const FOLD_FOLDERS = new Map<IconWeight, ReactElement>([
+  ['regular', el('g', stroke, el('rect', { x: 40, y: 40, width: 136, height: 136, rx: 24 }), el('path', { d: 'M80 108h56M80 216h96a40 40 0 0 0 40-40V80' }))],
+])
+const FoldFoldersIcon: Glyph = forwardRef((props, ref) => el(IconBase, { ref, ...props, weights: FOLD_FOLDERS }))
+FoldFoldersIcon.displayName = 'FoldFoldersIcon'
 
 export const Icon = {
   // the rail
@@ -74,8 +85,8 @@ export const Icon = {
   scope: FunnelSimpleIcon,
   asTree: TreeViewIcon,
   asList: ListBulletsIcon,
+  collapseAll: FoldFoldersIcon,
   command: CommandIcon,
-  collapseAll: ArrowsInLineVerticalIcon,
   expandAll: ArrowsOutLineVerticalIcon,
   // disclosure and movement
   caretDown: CaretDownIcon,
