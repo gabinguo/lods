@@ -119,7 +119,7 @@ export const Icon = {
   trash: TrashIcon,
   markdown: MarkdownLogoIcon,
   submit: PaperPlaneRightIcon,
-  // asking Claude
+  // asking an agent
   send: ArrowUpIcon,
   stop: StopIcon,
   busy: CircleNotchIcon,

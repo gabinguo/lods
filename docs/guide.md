@@ -13,7 +13,7 @@ Everything lods does, in the order you are likely to need it. New here? Start wi
 - [Following a symbol](#following-a-symbol)
 - [Change vs Reference](#change-vs-reference)
 - [Files outside the change](#files-outside-the-change)
-- [Asking Claude](#asking-claude)
+- [Asking an agent](#asking-an-agent)
 - [Type checking](#type-checking)
 - [Settings](#settings)
 - [Dependency environment (`.lods.json`)](#dependency-environment-lodsjson)
@@ -115,7 +115,7 @@ comes back as you left it when there is room again, or when you ask for it (`i`,
 | `Space` / `⇧Space` | page down / up |
 | `/` | filter files: `↵` opens the file found, `↓` / `↑` the next / previous one, `Esc` clears |
 | `c` | comment on the current change block (or the lines or code you picked) |
-| `i` | ask Claude about the change (or the selected code) |
+| `i` | ask your agent about the change (or the selected code) |
 | `r` / `e` | reply to / edit the comment `]` landed on |
 | `R` | resolve or reopen it |
 | `m` `m` | mark a review round (the first press asks) |
@@ -289,7 +289,7 @@ the review opens as its diff; any other opens read-only in the Reference panel,
 beside the diff, with go-to-definition working inside it. It shows the working
 tree, whichever commit or round is on the page. Ignored files are not listed.
 
-## Asking Claude
+## Asking an agent
 
 Press `i`, or **Ask** over the page, to ask about the change without leaving
 it. Select code first to ask about those lines; otherwise the question carries
@@ -299,18 +299,37 @@ the diff for a file in the review, unfolding the file when the line is not part
 of a change, and in the Reference panel for any other file of the project. The
 review's keys work while the panel is open, except when you are typing in it.
 
-The answers come from the [Claude Code](https://claude.com/claude-code) on your
-PATH, on the account it is signed in with, so each question counts towards that
-account's usage. The question, the diff on screen and any file Claude opens to
-answer are sent to Anthropic. Nothing is sent until you ask.
+The answers come from a coding agent on your PATH, on the account it is signed
+in with, so each question counts towards that account's usage:
 
-Claude Code runs in its restricted mode with three tools: read, search and list
-files, inside the repository only. It cannot edit, run commands or reach the
-network, and the settings, hooks and MCP servers of the branch under review are
-ignored. Your own Claude Code settings are ignored too, a default model among
-them: pick the model under the question box instead. The list is what Claude Code
-offers your account, read again each time the panel opens, and your choice is
-remembered. The panel is off when lods listens on anything but loopback (`--host`),
+| agent | command | another path |
+|---|---|---|
+| [Claude Code](https://claude.com/claude-code) | `claude` | `LODS_CLAUDE` |
+| [Codex](https://developers.openai.com/codex/cli) | `codex` | `LODS_CODEX` |
+| [Antigravity](https://antigravity.google) | `agy` | `LODS_AGY` |
+
+With more than one installed, pick it in the panel's title; the choice is
+remembered. A conversation belongs to one agent, so switching starts a new one.
+The question, the diff on screen and any file the agent opens to answer are sent
+to the company behind it. Nothing is sent until you ask.
+
+No agent can edit your files, and the settings, hooks and MCP servers of the
+branch under review are ignored. How each is held to that differs:
+
+- **Claude Code** runs in its restricted mode with three tools: read, search and
+  list files, inside the repository only. It cannot run commands or reach the
+  network. Your own Claude Code settings are ignored too.
+- **Codex** reads by running shell commands, in a sandbox that cannot write or
+  reach the network. It can read the repository and the system's own files, such
+  as `/etc` and installed programs, but not your home folder. Your `config.toml`
+  is ignored; your own `~/.codex/AGENTS.md` is not. Tried on macOS only so far.
+- **Antigravity** has one tool, which opens a file of the repository. It cannot
+  search, so it works from a list of the paths and its answers can be thinner.
+  Your own global hooks still run.
+
+Pick the model under the question box. The list is what the agent offers your
+account, read again each time the panel opens, and your choice is remembered for
+each agent. The panel is off when lods listens on anything but loopback (`--host`),
 since anyone who could open the page could spend your account.
 
 **Comment** under an answer about some lines puts it in a comment box on them, to
@@ -320,8 +339,7 @@ post it, it is not part of the review.
 A conversation is kept per branch for as long as the tab is open, with the
 question you have not sent. An answer cut short by a reload keeps what had
 arrived and offers **Try again**. After **Start a new conversation**, the last
-one can be brought back until you ask something. Set
-`LODS_CLAUDE` to use a `claude` that is not on PATH.
+one can be brought back until you ask something.
 
 ## Type checking
 

@@ -37,7 +37,7 @@ const COLUMNS: Group[][] = [
         ['⇧R', 'Resolve or reopen it'],
         ['⇧↵|⌘↵', 'Post'],
         ['Esc', 'Cancel'],
-        ['i', 'Ask Claude about the change or selection'],
+        ['i', 'Ask about the change or selection'],
       ],
     },
     {

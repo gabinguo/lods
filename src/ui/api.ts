@@ -1,4 +1,4 @@
-import type { AskContext, AskEvent, AskModel, Blame, Comment, Meta, Patchset } from '../types'
+import type { AgentId, AskAgent, AskContext, AskEvent, AskModel, Blame, Comment, Meta, Patchset } from '../types'
 import type { Scope } from './scope'
 
 /** the server answered, and refused: `message` is its own reason */
@@ -47,8 +47,8 @@ export type Versions = { old: string; new: string } | null
 
 const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
 
-/** Ask Claude Code about the review; `on` hears each step of the answer as it arrives. Resolves when it ends. */
-async function ask(body: { question: string; session?: string; commit: string; context?: AskContext; model?: string }, signal: AbortSignal, on: (e: AskEvent) => void) {
+/** Ask an agent about the review; `on` hears each step of the answer as it arrives. Resolves when it ends. */
+async function ask(body: { agent: AgentId; question: string; session?: string; commit: string; context?: AskContext; model?: string }, signal: AbortSignal, on: (e: AskEvent) => void) {
   const r = await fetch('/api/ask', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) {
     const said = await r.json().catch(() => null)
@@ -74,7 +74,9 @@ async function ask(body: { question: string; session?: string; commit: string; c
 
 export const api = {
   ask,
-  askModels: () => fetch('/api/ask/models').then(json<AskModel[]>),
+  /** the agents installed on this machine */
+  askAgents: () => fetch('/api/ask/agents').then(json<AskAgent[]>),
+  askModels: (agent: AgentId) => fetch(`/api/ask/models?${q({ agent })}`).then(json<AskModel[]>),
   // undefined: unchanged since the last answer
   meta: () => polled<Meta>('/api/meta'),
   diff: (commit: string) => polled<{ patch: string; large?: Record<string, number> }>(diffUrl(commit)),

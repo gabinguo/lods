@@ -807,11 +807,21 @@ else {
   assert.ok((await events({ question: 'hello' })).at(-1)?.message?.includes('not on PATH'), 'a missing CLI is explained')
   assert.deepEqual(await models(), [], 'and offers no models')
 
+  const agents = async (on = app) => ((await (await on.request('/api/ask/agents')).json()) as { id: string }[]).map((a) => a.id)
+  process.env.LODS_CODEX = join(stateHome, 'no-such-codex')
+  process.env.LODS_AGY = fake
+  assert.deepEqual(await agents(), ['agy'], 'only the agents this machine has are offered')
+  delete process.env.LODS_CODEX
+  delete process.env.LODS_AGY
+  assert.equal((await post({ question: 'x', agent: 'toString' })).status, 400, 'an unknown agent is refused')
+  assert.equal((await app.request('/api/ask/models?agent=nobody')).status, 400, 'and has no models')
+
   assert.equal((await post({ question: ' ' })).status, 400, 'an empty question is refused')
   assert.equal((await post({ question: 'x', session: '--dangerously-skip-permissions' })).status, 400, 'a session is an id, never a flag')
   assert.equal((await post({ question: 'x', context: { path: '../../etc/passwd' } })).status, 400, 'context stays in the repository')
   const exposed = createApp({ clientDir: repo, base: null, host: '0.0.0.0' })
   assert.equal((await post({ question: 'x' }, exposed)).status, 403, 'and it is off when others can reach the server')
+  assert.deepEqual(await agents(exposed), [], 'with no agent to pick')
   delete process.env.LODS_CLAUDE
   rmSync(join(repo, 'asked.txt'))
 }

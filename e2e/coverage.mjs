@@ -1,4 +1,4 @@
-// npm run coverage: test.ts and the browser tests together, counted against src
+// npm run coverage: npm test and the browser tests together, counted against src
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -27,7 +27,7 @@ if (!process.argv.includes('--report')) {
   if (built.includes(false)) process.exit(1)
   // a failed test still leaves a report to read, and fails the run at its end
   const passed = await Promise.all([
-    run(bin('tsx'), ['test.ts'], { NODE_V8_COVERAGE: join(raw, 'unit') }),
+    ...['test.ts', 'tests/agents/codex.ts', 'tests/agents/agy.ts'].map((f) => run(bin('tsx'), [f], { NODE_V8_COVERAGE: join(raw, 'unit') })),
     run(process.execPath, [join(here, 'run.mjs')], { LODS_COVERAGE: raw, LODS_BUILD: build }),
   ])
   if (passed.includes(false)) process.exitCode = 1
