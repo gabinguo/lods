@@ -13,10 +13,15 @@ import { BasePicker, ViewPicker } from './Pickers'
 import { CommentCount, DiffStat, IconButton, ProgressRing, StatusWord } from './ui'
 import { ProjectTree } from './ProjectTree'
 import { where } from '../where'
+import { buildTree, countFiles, joinOnly, type Dir } from '../tree'
+import { useStored } from '../useStored'
 import { fileSize } from './NoText'
 
 /** What the side bar lists: the files to read, every comment, or the whole project. */
 export type View = 'files' | 'comments' | 'project'
+
+/** One row of the list: a file, or a folder of the tree. `key` tells the two groups' folders apart. */
+type Line = { key: string; depth: number; file: FileDiffMetadata } | { key: string; depth: number; dir: Dir; shown: boolean }
 
 interface Props {
   meta: Meta
@@ -148,10 +153,8 @@ export function Sidebar(p: Props) {
   // the filter takes room only while it is wanted
   const [finding, setFinding] = useState(0)
   const filterRef = useRef<HTMLInputElement>(null)
-  // keep the current file's row on screen as the review moves through the list
-  useEffect(() => {
-    document.querySelector('.sidebar li.file-row[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [active, view])
+  const [asTree, setAsTree] = useStored('filesAsTree', false)
+  const [shut, setShut] = useState<Set<string>>(new Set())
   // cleared from elsewhere, an empty field nobody is typing in goes too
   useEffect(() => {
     if (!p.filter && document.activeElement !== filterRef.current) setFinding(0)
@@ -195,9 +198,47 @@ export function Sidebar(p: Props) {
   const done = files.filter((f) => viewed.has(f.name))
   // the list is one stop for Tab, on the file being read; the arrows move between its rows
   const listedFiles = showViewed ? files : todo
-  const stop = (listedFiles.find((f) => f.name === active) ?? listedFiles[0])?.name
+  const lines = (list: FileDiffMetadata[], group: string): Line[] => {
+    if (!asTree) return list.map((file) => ({ key: file.name, depth: 0, file }))
+    const byName = new Map(list.map((f) => [f.name, f]))
+    const out: Line[] = []
+    // a folder's own files first: the order the review walks them in
+    const walk = (d: Dir, depth: number) => {
+      for (const f of d.files) out.push({ key: f, depth, file: byName.get(f)! })
+      for (const x of d.dirs) {
+        const dir = joinOnly(x)
+        const key = `${group}:${dir.path}`
+        // a match is never left inside a folded folder
+        const shown = !!p.filter || !shut.has(key)
+        out.push({ key, depth, dir, shown })
+        if (shown) walk(dir, depth + 1)
+      }
+    }
+    walk(buildTree(list.map((f) => f.name)), 0)
+    return out
+  }
+  const todoLines = lines(todo, 'todo')
+  const doneLines = showViewed ? lines(done, 'done') : []
+  const allLines = [...todoLines, ...doneLines]
+  const activeLine = allLines.find((l) => 'file' in l && l.key === active)
+  const stop = (activeLine ?? allLines[0])?.key
+  const fold = (key: string, to: boolean) =>
+    setShut((prev) => {
+      const next = new Set(prev)
+      to ? next.add(key) : next.delete(key)
+      return next
+    })
+  // the review can move on into a folded folder: it opens
+  useEffect(() => {
+    if (active) setShut((prev) => new Set([...prev].filter((k) => !active.startsWith(`${k.slice(k.indexOf(':') + 1)}/`))))
+  }, [active])
+  // keep the current file's row on screen as the review moves through the list
+  const activeListed = !!activeLine
+  useEffect(() => {
+    document.querySelector('.sidebar li.file-row[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [active, view, asTree, activeListed])
   const onRowKey = (e: KeyboardEvent<HTMLElement>) => {
-    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.file-row')]
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.file-row, .dir-row')]
     const i = rows.indexOf(e.target as HTMLElement)
     const next = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null
     if (i < 0 || next === null || e.metaKey || e.ctrlKey || e.altKey) return
@@ -240,7 +281,33 @@ export function Sidebar(p: Props) {
 
   const total = p.totalFiles
   const left = total - p.totalViewed
-  const row = (f: FileDiffMetadata) => {
+  const indent = (depth: number) => (depth ? { paddingLeft: `calc(var(--s2) + ${depth * 14}px)` } : undefined)
+  const line = (l: Line) => {
+    if ('file' in l) return row(l.file, l.depth)
+    const n = countFiles(l.dir)
+    const toggle = () => fold(l.key, l.shown)
+    return (
+      <li
+        key={l.key}
+        className="dir-row"
+        style={indent(l.depth)}
+        onClick={toggle}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') (e.preventDefault(), fold(l.key, e.key === 'ArrowLeft'))
+          else activate(toggle)(e)
+        }}
+        tabIndex={l.key === stop ? 0 : -1}
+        role="button"
+        aria-expanded={l.shown}
+        title={l.dir.path}
+      >
+        <span className="tree-caret">{l.shown ? <Icon.caretDown size={11} aria-hidden="true" /> : <Icon.caretRight size={11} aria-hidden="true" />}</span>
+        <span className="tree-name">{l.dir.name}</span>
+        <span className="dir-count mono" aria-label={`${n} file${n === 1 ? '' : 's'}`}>{n}</span>
+      </li>
+    )
+  }
+  const row = (f: FileDiffMetadata, depth: number) => {
     const own = ownComments.get(f.name) ?? []
     const reply = own.find(waitsForYou)
     const part = p.hunkProgress.get(f.name)
@@ -253,6 +320,7 @@ export function Sidebar(p: Props) {
       <li
         key={f.name}
         // is-viewed, not viewed: a bare .viewed would be global
+        style={indent(depth)}
         className={`file-row${f.name === active ? ' active' : ''}${viewed.has(f.name) ? ' is-viewed' : ''}`}
         onClick={() => p.onFile(f.name)}
         onKeyDown={activate(() => p.onFile(f.name))}
@@ -270,7 +338,7 @@ export function Sidebar(p: Props) {
           )}
         </span>
         <span className="name">{f.name.slice(cut + 1)}</span>
-        <span className="dir"><bdi>{cut > 0 ? f.name.slice(0, cut) : ''}</bdi></span>
+        <span className="dir"><bdi>{cut > 0 && !asTree ? f.name.slice(0, cut) : ''}</bdi></span>
         {isChanged && <span className="restale" role="img" title="You viewed this file, then it changed. It needs another read." aria-label="changed since you viewed it" />}
         {unsent && (
           <IconButton
@@ -349,6 +417,7 @@ export function Sidebar(p: Props) {
               label={p.scope ? `Review scope: ${p.scope.shown} of ${p.scope.of} files  (o)` : 'Choose which folders are in the review  (o)'}
               onClick={p.onScope}
             />
+            <IconButton icon={asTree ? Icon.asList : Icon.asTree} label={asTree ? 'View as list' : 'View as tree'} onClick={() => setAsTree(!asTree)} />
             <IconButton icon={Icon.project} label="Browse every file of the project" onClick={() => p.onView('project')} />
           </span>
         </div>
@@ -387,14 +456,14 @@ export function Sidebar(p: Props) {
               {p.filter ? 'No file matches the filter.' : p.scope ? 'Nothing in the review scope.' : 'No changed files in this view.'}
             </p>
           )}
-          <ul aria-label="Files left to read">{todo.map(row)}</ul>
+          <ul aria-label="Files left to read">{todoLines.map(line)}</ul>
           {done.length > 0 && (
             <>
               <button type="button" className="side-fold" aria-expanded={showViewed} onClick={() => setShowViewed((v) => !v)}>
                 {showViewed ? <Icon.caretDown size={11} aria-hidden="true" /> : <Icon.caretRight size={11} aria-hidden="true" />}
                 Viewed {done.length}
               </button>
-              {showViewed && <ul aria-label="Viewed files">{done.map(row)}</ul>}
+              {showViewed && <ul aria-label="Viewed files">{doneLines.map(line)}</ul>}
             </>
           )}
         </div>

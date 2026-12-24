@@ -44,6 +44,7 @@ import {
   GitPullRequestIcon,
   InfoIcon,
   KeyboardIcon,
+  ListBulletsIcon,
   MagnifyingGlassIcon,
   MarkdownLogoIcon,
   MoonIcon,
@@ -54,6 +55,7 @@ import {
   StopIcon,
   SunIcon,
   TrashIcon,
+  TreeViewIcon,
   WarningCircleIcon,
   XIcon,
 } from '@phosphor-icons/react'
@@ -70,6 +72,8 @@ export const Icon = {
   // finding and narrowing
   search: MagnifyingGlassIcon,
   scope: FunnelSimpleIcon,
+  asTree: TreeViewIcon,
+  asList: ListBulletsIcon,
   command: CommandIcon,
   collapseAll: ArrowsInLineVerticalIcon,
   expandAll: ArrowsOutLineVerticalIcon,
