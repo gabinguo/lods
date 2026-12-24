@@ -87,6 +87,9 @@
 .sidebar .tree-row:hover:not(:disabled) { background: var(--hover); }
 .sidebar .tree-row:active:not(:disabled) { transform: none; }
 .sidebar .tree-row.active, .sidebar .tree-row.active:hover:not(:disabled) { background: var(--sel); font-weight: 600; }
+.sidebar li.dir-row { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 var(--s2); padding: 0 var(--s2); border-radius: var(--r); white-space: nowrap; cursor: pointer; color: var(--dim); }
+.sidebar li.dir-row:hover { background: var(--hover); }
+.sidebar .dir-count { flex: none; margin-left: auto; font-size: var(--t-xs); color: var(--faint); }
 .sidebar .tree-caret { display: inline-grid; place-items: center; flex: none; width: 16px; color: var(--faint); }
 .sidebar .tree-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sidebar .tree-dir { flex: 1 9999 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-size: var(--t-xs); font-weight: 400; color: var(--faint); }

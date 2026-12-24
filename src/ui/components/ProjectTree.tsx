@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { FileIcon } from '../fileIcon'
 import { score } from '../fuzzy'
 import { Icon } from '../icons'
+import { buildTree, joinOnly, type Dir } from '../tree'
 
 interface Props {
   /** every file of the project; null while it is being fetched */
@@ -13,34 +14,16 @@ interface Props {
   onOpen: (path: string) => void
 }
 
-interface Dir {
-  path: string
-  name: string
-  dirs: Dir[]
-  files: string[]
-}
-
 /** more matches than anyone reads: past this, type another letter */
 const MAX_HITS = 200
 
 function build(paths: string[]): Dir {
-  const root: Dir = { path: '', name: '', dirs: [], files: [] }
-  const byPath = new Map([['', root]])
-  const dirAt = (path: string): Dir => {
-    const known = byPath.get(path)
-    if (known) return known
-    const cut = path.lastIndexOf('/')
-    const dir: Dir = { path, name: path.slice(cut + 1), dirs: [], files: [] }
-    byPath.set(path, dir)
-    dirAt(path.slice(0, Math.max(0, cut))).dirs.push(dir)
-    return dir
-  }
-  for (const p of paths) dirAt(p.slice(0, Math.max(0, p.lastIndexOf('/')))).files.push(p)
-  for (const d of byPath.values()) {
-    d.dirs.sort((a, b) => a.name.localeCompare(b.name))
+  const sort = (d: Dir): Dir => {
+    d.dirs.sort((a, b) => a.name.localeCompare(b.name)).forEach(sort)
     d.files.sort((a, b) => a.localeCompare(b))
+    return d
   }
-  return root
+  return sort(buildTree(paths))
 }
 
 /** the whole project as folders, for the file a review needs but does not hold */
@@ -89,13 +72,7 @@ export function ProjectTree({ paths, changed, current, onOpen }: Props) {
     )
   }
   const folder = (dir: Dir, depth: number): React.ReactNode => {
-    // a folder that only holds a folder is one row with it, the way an editor draws it
-    let d = dir
-    let name = d.name
-    while (!d.files.length && d.dirs.length === 1) {
-      d = d.dirs[0]
-      name += `/${d.name}`
-    }
+    const d = joinOnly(dir)
     const shown = open.has(d.path)
     return (
       <div key={dir.path}>
@@ -114,7 +91,7 @@ export function ProjectTree({ paths, changed, current, onOpen }: Props) {
           }
         >
           <span className="tree-caret">{shown ? <Icon.caretDown size={11} aria-hidden="true" /> : <Icon.caretRight size={11} aria-hidden="true" />}</span>
-          <span className="tree-name">{name}</span>
+          <span className="tree-name">{d.name}</span>
         </button>
         {shown && d.dirs.map((x) => folder(x, depth + 1))}
         {shown && d.files.map((f) => file(f, depth + 1))}
