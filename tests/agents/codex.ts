@@ -19,6 +19,14 @@ mkdirSync(root)
 writeFileSync(fake, `#!${process.execPath}
 import { readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+if (args[0] === 'features') {
+  console.log(process.env.FAKE_FEATURES ?? '')
+  process.exit()
+}
+if (args.at(-1) === '--help') {
+  console.log(process.env.FAKE_HELP ?? '')
+  process.exit()
+}
 const input = args[0] === 'debug' ? '' : readFileSync(0, 'utf-8')
 writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args, input, cwd: process.cwd() }))
 const { out, code } = JSON.parse(readFileSync(${JSON.stringify(says)}, 'utf-8'))
@@ -52,6 +60,18 @@ try {
   ], 'an answer streams as steps, its messages as paragraphs')
   assert.ok(answered)
 
+  // --- an older version, which refuses to start over a feature it does not know ---
+  const features = () => codex.command({ role: '', prompt: '', root, dir }).args.find((a) => a.startsWith('features='))
+  assert.ok(features()?.includes('multi_agent_v2=false'), 'all are named when it does not list them')
+  process.env.FAKE_FEATURES = 'hooks   stable   true\nmulti_agent   stable   true\nother   stable   true'
+  assert.equal(features(), 'features={hooks=false,multi_agent=false}', 'only those it knows are turned off')
+  delete process.env.FAKE_FEATURES
+  const flags = (at?: string) => codex.command({ role: '', prompt: '', root, dir, session: at }).args.includes('--no-subagents')
+  assert.ok(!flags(), 'nor is it given a flag it does not know')
+  process.env.FAKE_HELP = '      --no-subagents'
+  assert.ok(flags() && !flags(session), 'one that knows it starts without subagents, and a follow-up keeps that')
+  delete process.env.FAKE_HELP
+
   // --- a linked worktree keeps its history in the main checkout ---
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, stdio: 'ignore' })
   const permissions = (at: string) => codex.command({ role: '', prompt: '', root: at, dir }).args.find((a) => a.startsWith('permissions='))!
@@ -68,10 +88,9 @@ try {
   assert.equal(fresh.cwd, root, 'it runs in the repository')
   assert.ok(fresh.input.includes('+x') && fresh.input.endsWith('why?'), 'the question goes in by stdin')
   assert.deepEqual([fresh.args[0], fresh.args.at(-1)], ['exec', '-'])
-  assert.ok(fresh.args.includes('--no-subagents') && !fresh.args.includes('-m'), 'no model named leaves the choice to Codex')
+  assert.ok(!fresh.args.includes('-m'), 'no model named leaves the choice to Codex')
   assert.deepEqual(resumed.args.slice(0, 2), ['exec', 'resume'])
   assert.deepEqual(resumed.args.slice(-4), ['-m', 'gpt-x', session, '-'], 'a follow-up names the model and the conversation')
-  assert.ok(!resumed.args.includes('--no-subagents'), 'a flag that resume does not know')
   for (const { args } of [fresh, resumed]) {
     for (const flag of ['--json', '--ignore-user-config', '--ignore-rules']) assert.ok(args.includes(flag), flag)
     assert.ok(!args.some((a) => /danger|bypass|--trust|^--sandbox$|^-s$/.test(a)), 'nothing opens the sandbox, or swaps it for one that reads the whole disk')
@@ -82,7 +101,7 @@ try {
     assert.ok([':slash_tmp', '/var/tmp', '/private/var/tmp'].every((p) => config.permissions.includes(`"${p}"="deny"`)), 'not even a temporary file')
     assert.equal(config.projects, `{${JSON.stringify(root)}={trust_level="untrusted"}}`, "the branch's .codex folder is left out")
     assert.deepEqual([config.approval_policy, config.project_doc_max_bytes, config.web_search], ['"never"', '0', '"disabled"'])
-    assert.ok(['hooks', 'apps', 'plugins'].every((f) => config.features.includes(`${f}=false`)))
+    assert.ok(['hooks', 'apps', 'plugins', 'multi_agent', 'multi_agent_v2'].every((f) => config.features.includes(`${f}=false`)))
     assert.ok(config.shell_environment_policy.includes('inherit="core"'), 'commands do not see the tokens in the environment')
     assert.ok(JSON.parse(config.developer_instructions).startsWith('You are answering questions'), 'the role is one line of TOML')
   }

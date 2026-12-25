@@ -23,6 +23,24 @@ function history(root: string): string[] {
   }
 }
 
+/** what a question has no use for, or what would act outside the sandbox */
+const OFF = ['hooks', 'apps', 'plugins', 'image_generation', 'browser_use', 'computer_use', 'memories', 'goals', 'shell_snapshot', 'view_image', 'multi_agent', 'multi_agent_v2']
+
+/** What this version of Codex says about itself, asked away from the repository; empty when it cannot. */
+function about(...args: string[]): string {
+  try {
+    return execFileSync(bin(), args, { cwd: tmpdir(), encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch {
+    return ''
+  }
+}
+
+/** Those this version has: it refuses to start over a name it does not know. All of them when it cannot say. */
+function known(): string[] {
+  const names = new Set(about('features', 'list').split('\n').map((l) => l.split(/\s/)[0]))
+  return names.has('hooks') ? OFF.filter((f) => names.has(f)) : OFF
+}
+
 /**
  * Codex reads by running shell commands, so what holds it is the sandbox those
  * run in: the repository, the diff and the system's own files can be read,
@@ -47,7 +65,7 @@ function locked(r: Run): string[] {
     project_doc_max_bytes: '0',
     skills: '{include_instructions=false,bundled={enabled=false}}',
     web_search: '"disabled"',
-    features: `{${['hooks', 'apps', 'plugins', 'image_generation', 'browser_use', 'computer_use', 'memories', 'goals', 'shell_snapshot', 'view_image'].map((f) => `${f}=false`).join(',')}}`,
+    features: `{${known().map((f) => `${f}=false`).join(',')}}`,
     // commands see no tokens from the shell lods was started in; git stops at a ~/.gitconfig it may not read
     shell_environment_policy: '{inherit="core",set={GIT_CONFIG_GLOBAL="/dev/null"}}',
     allow_login_shell: 'false',
@@ -156,8 +174,11 @@ export const codex: Agent = {
   bin,
   missing: 'Codex is not on PATH. Install it from https://developers.openai.com/codex/cli, run `codex` once to sign in, then restart lods.',
   command: (r) => {
-    // a resumed conversation keeps the choice, and its command does not know the flag
-    const args = r.session ? ['exec', 'resume', ...locked(r)] : ['exec', '--no-subagents', ...locked(r)]
+    const args = r.session ? ['exec', 'resume'] : ['exec']
+    // newer models keep their subagents when only the feature is off, and older versions do not
+    // know the flag. A resumed conversation keeps the choice, and its command has no such flag
+    if (!r.session && about('exec', '--help').includes('--no-subagents')) args.push('--no-subagents')
+    args.push(...locked(r))
     if (r.model) args.push('-m', r.model)
     if (r.session) args.push(r.session)
     return { args: [...args, '-'], input: r.prompt }
