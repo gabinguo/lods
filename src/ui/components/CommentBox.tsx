@@ -61,13 +61,15 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
       if (add) setBody(t.value + add)
       return void setTimeout(() => isWanted(draftKey) && free() && claimRef.current('', tries + 1), 16)
     }
-    const { typed, caret: [from, to] = [t.value.length, t.value.length] } = takeHeldKeys()
+    const { typed, send, caret: [from, to] = [t.value.length, t.value.length] } = takeHeldKeys()
     setTab('write')
     t.focus()
     t.setSelectionRange(from, to)
-    if (!typed && !add) return
-    t.setRangeText(add + typed, from, to, 'end')
-    setBody(t.value)
+    if (typed || add) {
+      t.setRangeText(add + typed, from, to, 'end')
+      setBody(t.value)
+    }
+    if (send) submit(t.value)
   }
   /** whether the focus may be taken: the reviewer is not typing somewhere else */
   const free = () => holding() || !document.activeElement?.closest('input, textarea, select, [contenteditable]')
@@ -98,10 +100,10 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
     sized.current = t.offsetHeight
   }, [body, tab])
 
-  const submit = () => {
-    if (!body.trim()) return
+  const submit = (text = body) => {
+    if (!text.trim()) return
     over.current = true
-    Promise.resolve(onSubmit(body.trim())).then(
+    Promise.resolve(onSubmit(text.trim())).then(
       () => clearDraft(draftKey),
       () => {}, // kept: the box comes back with it
     )
@@ -218,7 +220,7 @@ export function CommentBox({ heading, placeholder, initial = '', submitLabel = '
           <button type="button" className={discarding ? 'danger' : 'ghost'} onClick={cancel} onBlur={() => setDiscarding(false)}>
             {discarding ? 'Discard' : 'Cancel'}
           </button>
-          <button type="button" className="primary" disabled={!body.trim()} onClick={submit}>
+          <button type="button" className="primary" disabled={!body.trim()} onClick={() => submit()}>
             {submitLabel}
           </button>
         </span>
