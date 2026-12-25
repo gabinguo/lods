@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, cpSync } from 'node:fs'
 import { join } from 'node:path'
 import { recorder, serverEnv } from './coverage-rig.mjs'
-import { fixture, here, runs } from './fixtures.mjs'
+import { fixture, here, noAgents, runs } from './fixtures.mjs'
 
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((f) => f && existsSync(f))
 if (!CHROME) throw new Error('no Chrome found: set CHROME to its path')
@@ -16,12 +16,12 @@ process.on('exit', reap); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, (
 // a shared CI machine runs several tests on slow cores: colours that take 2s at a desk can take 25 there
 const [PATIENCE, LIMIT] = process.env.CI ? [45_000, 240_000] : [15_000, 100_000]
 setTimeout(() => { console.error(`rig: ${LIMIT / 1000}s limit, stopping`); process.exit(2) }, LIMIT).unref()
-export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', width = 1440, height = 900, dark = false, build = process.env.LODS_BUILD ?? join(here, '../dist'), keep = false, scale = 1, cwd: own = null, claude = join(here, 'fake-claude.mjs') } = {}) {
+export async function start({ name = 'x', repo = 'branch', base = 'HEAD~4', width = 1440, height = 900, dark = false, build = process.env.LODS_BUILD ?? join(here, '../dist'), keep = false, scale = 1, cwd: own = null, claude = join(here, 'fake-claude.mjs'), codex = noAgents.LODS_CODEX, agy = noAgents.LODS_AGY } = {}) {
   const run = join(runs, name); if (!keep) rmSync(run, GONE); mkdirSync(run, { recursive: true })
   // small fixture: a private copy, so files can be edited. big: shared, do not edit it
   let cwd = own ?? fixture(repo)
   if (!own && repo !== 'big') { const copy = join(run, 'review-demo'); if (!existsSync(copy)) cpSync(cwd, copy, { recursive: true }); cwd = copy }
-  const srv = spawn('node', [join(build, 'cli.js'), ...(base ? [base] : []), '--no-open'], { cwd, env: { ...process.env, LODS_STATE: join(run, 'state'), LODS_CLAUDE: claude, ...serverEnv() } }); live.add(srv)
+  const srv = spawn('node', [join(build, 'cli.js'), ...(base ? [base] : []), '--no-open'], { cwd, env: { ...process.env, LODS_STATE: join(run, 'state'), LODS_CLAUDE: claude, LODS_CODEX: codex, LODS_AGY: agy, ...serverEnv() } }); live.add(srv)
   let out = ''; srv.stdout.on('data', (d) => (out += d)); srv.stderr.on('data', (d) => (out += d))
   for (let i = 0; i < 200 && !/running at (\S+)/.test(out); i++) await wait(50)
   const url = /running at (\S+)/.exec(out)?.[1]; if (!url) throw new Error('server: ' + out)

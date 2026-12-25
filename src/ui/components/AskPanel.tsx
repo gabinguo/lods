@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { AskContext, AskModel } from '../../types'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { AgentId, AskContext, AskModel } from '../../types'
 import { api } from '../api'
 import { Icon } from '../icons'
 import type { AskPlace } from '../boxes'
 import type { Cursor } from '../hunkNav'
 import type { PanelFrame } from '../panels'
 import { selectedCode } from '../selectionMatches'
+import type { useAskAgent } from '../useAskAgent'
 import { useStored } from '../useStored'
-import { ClaudeLogo } from './ClaudeLogo'
+import { AgentLogo } from './AgentLogo'
 import { Markdown } from './Markdown'
 import { CopyButton, IconButton } from './ui'
 
@@ -19,7 +20,7 @@ interface Turn {
   view?: string
   place?: AskPlace
   answer: string
-  /** the files Claude opened to answer it */
+  /** the files the agent opened to answer it */
   read?: string[]
   error?: string
   /** the reviewer pressed Stop, or the page went away mid-answer */
@@ -29,6 +30,8 @@ interface Turn {
 }
 
 interface Chat {
+  /** who it is with; set once it has begun. Only they know its session */
+  agent?: AgentId
   session?: string
   turns: Turn[]
   /** the question not sent yet; kept in storage only */
@@ -36,6 +39,7 @@ interface Chat {
 }
 
 interface Props extends PanelFrame {
+  agent: ReturnType<typeof useAskAgent>
   open: boolean
   /** changes each time the panel is asked for, so asking again puts the cursor back in the box */
   nonce: number
@@ -68,7 +72,10 @@ const settled = (c: Chat): Chat => ({ ...c, turns: c.turns.map(({ writing, ...t 
 function readChat(key: string): Chat {
   try {
     const c = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Chat | null
-    if (c && Array.isArray(c.turns)) return settled(c)
+    if (c && Array.isArray(c.turns)) {
+      // one kept from before there was a choice was with Claude
+      return settled({ ...c, agent: c.turns.length ? (c.agent ?? 'claude') : undefined })
+    }
   } catch {
     // blocked or unreadable storage starts a new conversation
   }
@@ -107,7 +114,7 @@ const label = (c: AskContext) => {
 const spot = (c: AskContext) => `${c.path}:${c.line ?? ''}:${c.side ?? ''}`
 
 const doing = (tool: string, target: string) =>
-  PATCH_FILE.test(target) ? 'Reading the diff' : tool === 'Read' ? `Reading ${name(target)}` : `Searching for ${target}`
+  PATCH_FILE.test(target) ? 'Reading the diff' : tool === 'Read' ? `Reading ${name(target)}` : tool === 'Shell' ? `Running ${target}` : `Searching for ${target}`
 
 /** what a question was about, under it; a way back there while the file is still in the review */
 function Place({ context: c, onGo }: { context: AskContext; onGo?: Props['onGo'] }) {
@@ -136,12 +143,17 @@ const option = (m: AskModel) => (
 )
 
 /**
- * Questions about the change, answered by the reviewer's own Claude Code. It
- * stays mounted while hidden, so closing the panel to read the diff does not
- * cut an answer short.
+ * Questions about the change, answered by a coding agent of the reviewer's
+ * own. It stays mounted while hidden, so closing the panel to read the diff
+ * does not cut an answer short.
  */
 export function AskPanel(p: Props) {
   const [chat, setChat] = useState<Chat>(() => readChat(p.chatKey))
+  // the toolbar follows, but only from the next render: this one must already be right
+  const talking = chat.turns.length ? (chat.agent ?? null) : null
+  const agent = talking ?? p.agent.next
+  const { setTalking, choose } = p.agent
+  useLayoutEffect(() => setTalking(talking), [talking, setTalking])
   const [text, setText] = useState(chat.text ?? '')
   /** the conversation New replaced, until the next one has begun */
   const [previous, setPrevious] = useState<Chat | null>(null)
@@ -151,14 +163,22 @@ export function AskPanel(p: Props) {
   // the place whose chip was dismissed: moving on to another brings the chip back
   const [dismissed, setDismissed] = useState<string | null>(null)
   // asked for each time the panel opens, so the list is never older than that
-  const [models, setModels] = useState<AskModel[]>([])
-  const [savedModel, saveModel] = useStored<string>('askModel', 'default')
+  // and kept by agent, so one that answers late never lists its models under another
+  const [listed, setListed] = useState<Partial<Record<AgentId, AskModel[]>>>({})
+  const models = listed[agent] ?? []
+  const stored = {
+    // the name it had when Claude was the only one
+    claude: useStored<string>('askModel', 'default'),
+    codex: useStored<string>('askModel:codex', 'default'),
+    agy: useStored<string>('askModel:agy', 'default'),
+  }
+  const [savedModel, saveModel] = stored[agent]
   // a model that has since been withdrawn falls back to the default instead of failing
   // the question; until the list has arrived, the choice stands
   const model = !models.length || models.some((m) => m.value === savedModel) ? savedModel : 'default'
   useEffect(() => {
-    if (p.open) api.askModels().then((l) => l.length && setModels(l), () => {})
-  }, [p.open])
+    if (p.open) api.askModels(agent).then((l) => l.length && setListed((m) => ({ ...m, [agent]: l })), () => {})
+  }, [p.open, agent])
   const box = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const abort = useRef<AbortController | null>(null)
@@ -242,13 +262,13 @@ export function AskPanel(p: Props) {
     setSelected(null)
     setPrevious(null)
     setBusy('Thinking')
-    setChat((c) => ({ ...c, turns: [...c.turns, { question, context: context ?? undefined, view: p.commit, place: context ? p.placeFor(context) : undefined, answer: '', writing: true }] }))
+    setChat((c) => ({ ...c, agent, turns: [...c.turns, { question, context: context ?? undefined, view: p.commit, place: context ? p.placeFor(context) : undefined, answer: '', writing: true }] }))
     // an answer that outlived its conversation (New, another branch) has nowhere to go
     const live = () => abort.current === run
     const last = (change: (t: Turn) => Turn) =>
       live() && setChat((c) => ({ ...c, turns: c.turns.map((t, i) => (i === c.turns.length - 1 ? change(t) : t)) }))
     try {
-      await api.ask({ question, session: chat.session, commit: p.commit, context: context ?? undefined, model: model === 'default' ? undefined : model }, run.signal, (e) => {
+      await api.ask({ agent, question, session: chat.session, commit: p.commit, context: context ?? undefined, model: model === 'default' ? undefined : model }, run.signal, (e) => {
         if (!live()) return
         if (e.type === 'session') setChat((c) => ({ ...c, session: e.id }))
         else if (e.type === 'text') {
@@ -270,13 +290,14 @@ export function AskPanel(p: Props) {
     }
   }
 
-  const startOver = () => {
+  /** a new conversation, with the agent on screen or the one just picked */
+  const startOver = (next: AgentId = agent) => {
     abort.current?.abort()
     abort.current = null
     setBusy(null)
     setPrevious(settled(chat))
     setChat({ turns: [] })
-    box.current?.focus()
+    choose(next)
   }
 
   const { paths, onGo, project, onRead } = p
@@ -306,13 +327,14 @@ export function AskPanel(p: Props) {
 
   if (!p.open) return null
   const answering = busy !== null
+  const who = p.agent.name
   const context = asking
   return (
     <aside
       className="ask-panel"
       hidden={p.hidden}
       style={{ width: p.width }}
-      aria-label="Ask Claude"
+      aria-label={`Ask ${who}`}
       onPointerDownCapture={takeSelection}
       onKeyDown={(e) => {
         if (e.key === 'Escape') p.onClose()
@@ -323,9 +345,32 @@ export function AskPanel(p: Props) {
     >
       <div className="ask-grip" {...p.grip} />
       <header className="ask-head">
-        <ClaudeLogo size={16} />
-        <h2>Ask Claude</h2>
-        {chat.turns.length > 0 && <IconButton icon={Icon.draft} label="Start a new conversation" onClick={startOver} />}
+        <AgentLogo agent={agent} size={16} />
+        {p.agent.choices.length > 1 ? (
+          <>
+            <h2>Ask</h2>
+            <select
+              className="ask-agent"
+              value={agent}
+              aria-label="Agent"
+              title={chat.turns.length ? 'Another agent starts a new conversation' : undefined}
+              onChange={(e) => {
+                const id = e.target.value as AgentId
+                if (chat.turns.length) startOver(id)
+                else choose(id)
+              }}
+            >
+              {p.agent.choices.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <h2>Ask {who}</h2>
+        )}
+        {chat.turns.length > 0 && <IconButton icon={Icon.draft} label="Start a new conversation" onClick={() => (startOver(), box.current?.focus())} />}
         <IconButton icon={Icon.close} label="Close (Esc)" onClick={p.onClose} />
       </header>
 
@@ -340,7 +385,7 @@ export function AskPanel(p: Props) {
         {chat.turns.length === 0 && (
           <div className="ask-empty">
             <h3>{context?.code ? 'Ask about the selected code' : 'Ask about this change'}</h3>
-            <p>Claude has the diff and can read the rest of the repository. It can’t edit files or run commands.</p>
+            <p>{who} has the diff and can read the rest of the repository. {agent === 'codex' ? 'It can’t change files.' : 'It can’t edit files or run commands.'}</p>
             {(context?.code ? CODE_STARTERS : p.nothing ? [] : STARTERS).map((s) => (
               <button key={s} type="button" className="ask-starter" onClick={() => send(s)}>
                 <span>{s}</span>
@@ -354,6 +399,7 @@ export function AskPanel(p: Props) {
                 onClick={() => {
                   setChat(previous)
                   setPrevious(null)
+                  if (previous.agent) choose(previous.agent)
                   box.current?.focus()
                 }}
               >
@@ -446,7 +492,7 @@ export function AskPanel(p: Props) {
             rows={1}
             value={text}
             placeholder={chat.turns.length ? 'Ask a follow-up' : 'Type a question'}
-            aria-label="Question for Claude"
+            aria-label={`Question for ${who}`}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               // Enter that picks a word in an input method is not a send

@@ -72,9 +72,11 @@ use when you are already there. TypeScript works out of the box, Python when
 fixes, replies and resolves while you watch, and **Since round 1** then shows
 only what it changed.
 
-**Claude, beside the diff.** Press `i` to ask about a line, a file or the whole
-change. It runs on your own [Claude Code](https://claude.com/claude-code), can
-read the repository, and can change nothing.
+**Your agent, beside the diff.** Press `i` to ask about a line, a file or the
+whole change. It runs on your own [Claude Code](https://claude.com/claude-code),
+[Codex](https://developers.openai.com/codex/cli) or
+[Antigravity](https://antigravity.google), can read the repository, and can
+change nothing.
 
 **Quick on big changes.** Turning to a 6,000-line file takes about 15 ms on a
 laptop. Syntax colours are worked out in the background.
@@ -88,7 +90,7 @@ laptop. Syntax colours are worked out in the background.
 | `c` | comment on the change, the line or the selection |
 | `]` `[` | next, previous comment |
 | `⌘P` | open any file of the project |
-| `i` | ask Claude |
+| `i` | ask your agent |
 | `?` | every other key |
 
 On Windows and Linux, `Ctrl` stands in for `⌘`.
@@ -112,8 +114,9 @@ Any other tool can use the [HTTP API](docs/api.md).
 lods listens on `127.0.0.1`, has no telemetry, and keeps your review outside the
 repository, in `~/.local/state/lods`. Two things to know:
 
-- **Ask** sends your question, the diff and the files Claude opens to Anthropic,
-  through your own Claude Code account. Nothing is sent until you ask.
+- **Ask** sends your question, the diff and the files the agent opens to the
+  company behind the agent you picked, through your own account with it. Nothing
+  is sent until you ask.
 - A branch can carry a `.lods.json` that starts language servers. Treat it like
   opening that branch in your editor. [How to review code you do not trust](docs/guide.md#dependency-environment-lodsjson).
 

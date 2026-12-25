@@ -17,8 +17,8 @@ import { loadConfig } from './config.js'
 import { JsonFile, migrateFromGitDir, stateDir, stateRoot } from './state.js'
 import { repoRoot } from './git.js'
 import { mergeHunks, mergeViewed } from './progress.js'
-import { ask, askModels } from './ask.js'
-import type { AskContext, Comment } from './types.js'
+import { AGENTS, ask, askAgents } from './ask.js'
+import type { AgentId, AskContext, Comment } from './types.js'
 
 /** When a file was last written, or 0 when it cannot be read. */
 const writtenAt = (file: string) => {
@@ -526,20 +526,31 @@ export function createApp(opts: { clientDir: string; base: string | null; config
   const told = new Map<string, string>()
 
   /**
-   * Ask Claude Code about the review; the answer streams back as it is written.
+   * Ask a coding agent about the review; the answer streams back as it is written.
    * It spends the account signed in on this machine and there is no login here,
    * so only a server that nobody else can reach offers it.
    */
   const exposed = !!opts.host && !['localhost', '127.0.0.1', '::1'].includes(opts.host)
 
-  app.get('/api/ask/models', async (c) => c.json(exposed ? [] : await askModels(root)))
+  // claude when none is named, as it was before there was a choice
+  const agentOf = (id: unknown = 'claude') => (typeof id === 'string' && Object.hasOwn(AGENTS, id) ? AGENTS[id as AgentId] : null)
+
+  app.get('/api/ask/agents', (c) => c.json(exposed ? [] : askAgents()))
+
+  app.get('/api/ask/models', async (c) => {
+    const agent = agentOf(c.req.query('agent'))
+    if (!agent) return c.json({ error: 'bad agent' }, 400)
+    return c.json(exposed ? [] : await agent.models(root))
+  })
 
   app.post('/api/ask', async (c) => {
     if (exposed) {
-      return c.json({ error: `Ask Claude is off while lods listens on ${opts.host}: anyone who can reach it could spend your Claude account. Start lods without --host to use it.` }, 403)
+      return c.json({ error: `Ask is off while lods listens on ${opts.host}: anyone who can reach it could spend your account. Start lods without --host to use it.` }, 403)
     }
-    const b = await c.req.json<{ question?: unknown; session?: unknown; commit?: unknown; context?: unknown; model?: unknown }>().catch(() => null)
+    const b = await c.req.json<{ question?: unknown; session?: unknown; commit?: unknown; context?: unknown; model?: unknown; agent?: unknown }>().catch(() => null)
     if (!b || typeof b.question !== 'string' || !b.question.trim()) return c.json({ error: 'question required' }, 400)
+    const agent = agentOf(b.agent)
+    if (!agent) return c.json({ error: 'bad agent' }, 400)
     // it becomes a command-line argument: an id and nothing else
     if (b.session !== undefined && (typeof b.session !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(b.session))) return c.json({ error: 'bad session' }, 400)
     if (b.model !== undefined && (typeof b.model !== 'string' || !/^[a-z0-9][\w.:/@[\]-]{0,200}$/i.test(b.model))) return c.json({ error: 'bad model' }, 400)
@@ -564,7 +575,7 @@ export function createApp(opts: { clientDir: string; base: string | null; config
       // in order, and all of them written before the stream is closed
       let sent: Promise<unknown> = Promise.resolve()
       const answered = await ask(
-        { question, session, context: x, model: b.model as string | undefined, view, patch: session && told.get(session) === hash ? null : r.patch, root, dir: join(dir, 'ask') },
+        { agent, question, session, context: x, model: b.model as string | undefined, view, patch: session && told.get(session) === hash ? null : r.patch, root, dir: join(dir, 'ask') },
         (e) => {
           if (e.type === 'session') id = e.id
           sent = sent.then(() => stream.writeSSE({ data: JSON.stringify(e) }))

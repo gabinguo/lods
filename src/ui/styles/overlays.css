@@ -231,7 +231,7 @@
 .symbol-menu, .hover-card { animation: menu-in .1s ease-out both; }
 @keyframes menu-in { from { opacity: 0; transform: translateY(-2px) } }
 
-/* ---- Ask Claude: questions about the change, beside it ---- */
+/* ---- Ask: questions about the change, beside it ---- */
 /* The reading surface, like the diff, not chrome: a page of notes where each
    question is a heading and its answer has the full width. The gutter grows
    once the panel is wider than a comfortable line, so the text never sprawls. */
@@ -244,6 +244,11 @@
   padding: 0 var(--s2) 0 var(--s4); border-bottom: 1px solid var(--line); }
 .ask-head > svg { flex: none; }
 .ask-head h2 { flex: 1; margin: 0; font-size: var(--t-md); font-weight: 600; }
+/* with several agents the name in the title is where one is picked */
+.ask-head h2:has(+ .ask-agent) { flex: none; }
+.ask-agent { min-width: 0; height: var(--h); margin: 0 auto 0 calc(-1 * var(--s2)); padding-block: 0; padding-left: 3px; border-color: transparent; background-color: transparent;
+  field-sizing: content; text-overflow: ellipsis; font-size: var(--t-md); font-weight: 600; }
+.ask-agent:hover { border-color: transparent; background-color: var(--hover); }
 .ask-log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 
 /* nothing asked yet: the suggestions sit on the box they fill in for */

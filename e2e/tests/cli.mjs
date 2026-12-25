@@ -1,8 +1,8 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'; import { createServer } from 'node:net'; import { mkdirSync, rmSync, writeFileSync } from 'node:fs'; import { join } from 'node:path'; import assert from 'node:assert/strict'
-import { here, runs } from '../fixtures.mjs'; import { serverEnv } from '../coverage-rig.mjs'
+import { here, noAgents, runs } from '../fixtures.mjs'; import { serverEnv } from '../coverage-rig.mjs'
 const cli = join(process.env.LODS_BUILD ?? join(here, '../dist'), 'cli.js'); const root = join(runs, 'cli'); rmSync(root, { recursive: true, force: true })
 const repo = join(root, 'repo'); const plain = join(root, 'plain'); mkdirSync(repo, { recursive: true }); mkdirSync(plain)
-const env = { ...process.env, ...serverEnv(), LODS_STATE: join(root, 'state'), GIT_CEILING_DIRECTORIES: root }
+const env = { ...process.env, ...noAgents, ...serverEnv(), LODS_STATE: join(root, 'state'), GIT_CEILING_DIRECTORIES: root }
 const lods = (args, cwd = repo) => { const r = spawnSync('node', [cli, ...args], { cwd, env, encoding: 'utf8', timeout: 20000 }); return { code: r.status, out: r.stdout + r.stderr } }
 execFileSync('git', ['init', '-q'], { cwd: repo }); writeFileSync(join(repo, 'a.txt'), 'one\n')
 assert.match(lods(['--help']).out, /review, like old days/); assert.equal(lods(['--help']).code, 0)

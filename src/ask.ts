@@ -3,15 +3,20 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { AskContext, AskEvent, AskModel } from './types.js'
+import { installed, type Agent, type Run } from './agents/agent.js'
+import { agy } from './agents/agy.js'
+import { claude } from './agents/claude.js'
+import { codex } from './agents/codex.js'
+import type { AgentId, AskAgent, AskContext, AskEvent } from './types.js'
 
 /**
- * Questions about the review, answered by the Claude Code already installed and
- * signed in on this machine. It can read the repository and nothing else: no
- * shell, no edits, no network tools, no MCP servers, and no settings or hooks
- * from the branch under review, which may be code nobody trusts yet.
+ * Questions about the review, answered by a coding agent already installed and
+ * signed in on this machine. What each may do is set where it is described.
  */
-const LOCKED = ['--restricted', '--strict-mcp-config', '--tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk']
+export const AGENTS: Record<AgentId, Agent> = { claude, codex, agy }
+
+/** Which agents this machine has, in the order they are offered. */
+export const askAgents = (): AskAgent[] => Object.values(AGENTS).filter((a) => installed(a.bin())).map(({ id, name }) => ({ id, name }))
 
 const ROLE = [
   'You are answering questions from someone reading a diff in lods, a local code review tool. Your answer is shown in a narrow panel beside that diff.',
@@ -23,7 +28,7 @@ const ROLE = [
   'Formatting that renders: paragraphs, flat lists, bold, italics, links, code spans and fenced blocks. Headings and tables do not.',
 ].join('\n')
 
-/** a diff up to this size goes in the question itself; a larger one is a file Claude searches */
+/** a diff up to this size goes in the question itself; a larger one is a file the agent searches */
 const INLINE = 60_000
 
 export interface Ask {
@@ -31,7 +36,8 @@ export interface Ask {
   /** a conversation to carry on; absent for a new one */
   session?: string
   context?: AskContext
-  /** absent for Claude Code's own default */
+  agent: Agent
+  /** absent for the agent's own default */
   model?: string
   /** what the reviewer is looking at, in words */
   view: string
@@ -65,51 +71,23 @@ export function askPrompt(a: Pick<Ask, 'question' | 'context' | 'view' | 'patch'
   return parts.join('\n\n')
 }
 
-/** One line of Claude Code's stream, as what the panel needs to know; null for the rest. */
-export function askEvent(line: string): AskEvent | null {
-  let m: any
-  try {
-    m = JSON.parse(line)
-  } catch {
-    return null
-  }
-  if (m.type === 'system' && m.subtype === 'init') return { type: 'session', id: m.session_id }
-  if (m.type === 'stream_event') {
-    const e = m.event
-    // text on either side of a file read is two paragraphs, not one run-on sentence
-    if (e?.type === 'content_block_start' && e.content_block?.type === 'text') return { type: 'text', text: '\n\n' }
-    if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta') return { type: 'text', text: e.delta.text }
-    return null
-  }
-  if (m.type === 'assistant') {
-    const tool = m.message?.content?.find?.((b: any) => b.type === 'tool_use')
-    return tool ? { type: 'tool', name: tool.name, target: String(tool.input?.file_path ?? tool.input?.pattern ?? '') } : null
-  }
-  if (m.type === 'result') {
-    if (!m.is_error) return { type: 'done' }
-    return { type: 'error', message: String(m.result || m.errors?.join('\n') || 'Claude Code stopped before it answered') }
-  }
-  return null
-}
-
-const cli = () => process.env.LODS_CLAUDE || 'claude'
-
 const running = new Set<ReturnType<typeof spawn>>()
 let hooked = false
 
-/** Ask, and report the answer as it is written. Resolves when Claude Code exits; `true` when it answered. */
+/** Ask, and report the answer as it is written. Resolves when the agent exits; `true` when it answered. */
 export function ask(a: Ask, emit: (e: AskEvent) => void, signal: AbortSignal): Promise<boolean> {
   mkdirSync(a.dir, { recursive: true })
   // one file per view, so two tabs on different views never read each other's diff
   const patchFile = join(a.dir, `${createHash('sha1').update(a.view).digest('hex').slice(0, 12)}.patch`)
   if (a.patch !== null && a.patch.length > INLINE) writeFileSync(patchFile, a.patch)
 
-  const args = ['-p', ...LOCKED, '--add-dir', a.dir, '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--append-system-prompt', ROLE]
-  if (a.session) args.push('--resume', a.session)
-  if (a.model) args.push('--model', a.model)
+  const { agent } = a
+  const run: Run = { role: ROLE, prompt: askPrompt(a, patchFile), session: a.session, model: a.model, root: a.root, dir: a.dir }
+  const { args, input, env, cwd } = agent.command(run)
+  const read = agent.reader(run)
 
   return new Promise((resolve) => {
-    const child = spawn(cli(), args, { cwd: a.root, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(agent.bin(), args, { cwd: cwd ?? a.root, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
     running.add(child)
     if (!hooked) {
       hooked = true
@@ -130,52 +108,16 @@ export function ask(a: Ask, emit: (e: AskEvent) => void, signal: AbortSignal): P
     child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-2000)))
     // a process that dies before reading its input is reported by its exit, not by this pipe
     child.stdin.on('error', () => {})
-    child.stdin.end(askPrompt(a, patchFile))
+    child.stdin.end(input)
     createInterface({ input: child.stdout }).on('line', (line) => {
-      const e = askEvent(line)
-      if (!e) return
-      // held back until the process is gone: only then is the conversation saved and ready to carry on
-      if (e.type === 'done' || e.type === 'error') ended = e
-      else emit(e)
-    })
-    child.on('error', (e: NodeJS.ErrnoException) =>
-      finish(e.code === 'ENOENT' ? 'Claude Code is not on PATH. Install it from https://claude.com/claude-code, run `claude` once to sign in, then restart lods.' : e.message))
-    child.on('close', (code) => finish(stderr.trim() || `Claude Code exited with code ${code}`))
-  })
-}
-
-/**
- * The models this account can use, asked of Claude Code each time so a new one
- * shows up without a new lods. It answers from its own start-up handshake, the
- * one its SDK uses: no question goes to a model, so it costs nothing. Empty
- * when it cannot say, and the panel then goes without a choice of model.
- */
-export function askModels(root: string): Promise<AskModel[]> {
-  return new Promise((resolve) => {
-    const args = ['-p', ...LOCKED, '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
-    const child = spawn(cli(), args, { cwd: root, stdio: ['pipe', 'pipe', 'ignore'], timeout: 15_000 })
-    let models: AskModel[] = []
-    child.stdin.on('error', () => {})
-    child.stdin.end(JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } }) + '\n')
-    createInterface({ input: child.stdout }).on('line', (line) => {
-      try {
-        const m = JSON.parse(line)
-        if (m.type === 'control_response') models = readModels(m.response?.response?.models)
-      } catch {
-        // not a line meant for us
+      for (const e of read(line)) {
+        // held back until the process is gone: only then is the conversation saved and ready to carry on
+        if (e.type === 'done' || e.type === 'error') ended = e
+        else emit(e)
       }
     })
-    child.on('error', () => resolve([]))
-    child.on('close', () => resolve(models))
-  })
-}
-
-function readModels(list: unknown): AskModel[] {
-  if (!Array.isArray(list)) return []
-  const known = list.filter((m) => typeof m?.value === 'string' && typeof m.displayName === 'string')
-  return known.map((m) => {
-    // "Default" alone does not say which model answers
-    const same = m.value === 'default' && known.find((o) => o !== m && o.resolvedModel && o.resolvedModel === m.resolvedModel)
-    return { value: m.value, name: same ? `Default (${same.displayName})` : m.displayName, description: String(m.description ?? ''), older: m.overflow === true }
+    child.on('error', (e: NodeJS.ErrnoException) =>
+      finish(e.code === 'ENOENT' ? agent.missing : e.message))
+    child.on('close', (code) => finish(stderr.trim() || `${agent.name} exited with code ${code}`))
   })
 }
