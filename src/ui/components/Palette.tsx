@@ -35,6 +35,7 @@ const COMMAND_ICON: Record<string, Glyph> = {
   scope: Icon.scope,
   'scope-clear': Icon.scope,
   'viewed-all': Icon.viewed,
+  'unview-all': Icon.reopen,
   'next-unviewed': Icon.arrowRight,
   'undo-viewed': Icon.reopen,
   back: Icon.arrowLeft,
@@ -55,7 +56,7 @@ const commandIcon = (c: Command): Glyph | undefined =>
 
 /** what each command acts on; the order inside a group is the order it lists in before you type */
 const GROUPS: [string, string[]][] = [
-  ['Review', ['finish', 'submit', 'round', 'scope', 'scope-clear', 'viewed-all', 'next-unviewed', 'undo-viewed', 'back', 'copy-agent', 'ask']],
+  ['Review', ['finish', 'submit', 'round', 'scope', 'scope-clear', 'viewed-all', 'unview-all', 'next-unviewed', 'undo-viewed', 'back', 'copy-agent', 'ask']],
   ['View', ['split', 'wrap', 'theme', 'side', 'explorer', 'project', 'allcomments']],
   ['App', ['settings', 'help']],
 ]

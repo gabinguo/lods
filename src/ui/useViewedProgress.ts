@@ -222,5 +222,11 @@ export function useViewedProgress(meta: Meta | null, commit: string, allFiles: F
     write(Object.fromEntries(todo.map((f) => [f.name, fileKey(f)])), Object.fromEntries(todo.map((f) => [f.name, hunkSpans(f).map((s) => s.key)])))
   }, [files, viewed, write])
 
-  return { loaded, unsaved, viewed, commitsRead, changedSinceViewed, toggleViewed, markShownViewed, hunks, toggleHunk }
+  // the way to read them all again: their hunks start unread too, and a file read in part keeps its place
+  const unviewShown = useCallback(() => {
+    const done = files.filter((f) => viewed.has(f.name))
+    write(Object.fromEntries(done.map((f) => [f.name, null])), Object.fromEntries(done.map((f) => [f.name, []])))
+  }, [files, viewed, write])
+
+  return { loaded, unsaved, viewed, commitsRead, changedSinceViewed, toggleViewed, markShownViewed, unviewShown, hunks, toggleHunk }
 }

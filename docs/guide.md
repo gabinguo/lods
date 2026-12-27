@@ -228,7 +228,8 @@ out until you check it. **Hide tests** adds the usual test patterns
 (`*.test.*`, `__tests__`, …) on top, and you can type your own globs. The scope
 is saved with the review state, per worktree, so it survives restarts; a new
 worktree of the same project starts from the scope you set last. With the scope narrowed, the
-palette's **Mark every file shown as viewed** ticks the lot, and `z` takes it back.
+palette's **Mark every file shown as viewed** ticks the lot, and
+**Unview every file shown** takes every tick away, after asking, to read them again. `z` takes back either.
 
 ## Changing what you review
 
