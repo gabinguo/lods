@@ -11,6 +11,7 @@ export function Dropdown({
   onClose,
   anchor,
   align = 'left',
+  above = false,
   label,
   role = 'menu',
   className = '',
@@ -20,6 +21,8 @@ export function Dropdown({
   onClose: () => void
   anchor: React.RefObject<HTMLElement | null>
   align?: 'left' | 'right'
+  /** opens upwards, for a control at the foot of the page */
+  above?: boolean
   label: string
   role?: 'menu' | 'dialog'
   className?: string
@@ -30,10 +33,10 @@ export function Dropdown({
   close.current = onClose
   useEffect(() => {
     if (!open) return
-    // a menu puts focus on its first item, so arrows and Enter work at once; a
+    // a menu puts focus on what is picked now, or its first item, so arrows and Enter work at once; a
     // panel takes focus itself, so Tab walks its actions without one being lit up front
     if (role === 'dialog') ref.current?.focus()
-    else ref.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus()
+    else (ref.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? ref.current?.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus()
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node
       if (ref.current?.contains(t) || anchor.current?.contains(t)) return
@@ -56,7 +59,13 @@ export function Dropdown({
   }, [open, anchor, role])
   if (!open) return null
   const box = anchor.current?.getBoundingClientRect()
-  const style: React.CSSProperties = box ? (align === 'left' ? { left: box.left, top: box.bottom + 6 } : { right: window.innerWidth - box.right, top: box.bottom + 6 }) : {}
+  const style: React.CSSProperties = box
+    ? {
+        // near the right edge it gets narrower rather than leave the page
+        ...(align === 'left' ? { left: box.left, maxWidth: Math.min(460, window.innerWidth - box.left - 8) } : { right: window.innerWidth - box.right }),
+        ...(above ? { bottom: window.innerHeight - box.top + 6, maxHeight: Math.min(380, box.top - 14) } : { top: box.bottom + 6 }),
+      }
+    : {}
   return (
     <div
       ref={ref}
@@ -81,7 +90,7 @@ export function Dropdown({
 export function MenuItem({ on, icon, title, sub, onPick }: { on?: boolean; icon?: ReactNode; title: ReactNode; sub?: ReactNode; onPick: () => void }) {
   return (
     <button type="button" role="menuitemradio" aria-checked={!!on} className={`menu-item${on ? ' on' : ''}`} onClick={onPick}>
-      <span className="menu-icon" aria-hidden="true">{icon}</span>
+      {icon && <span className="menu-icon" aria-hidden="true">{icon}</span>}
       <span className="menu-text">
         <span className="menu-title">{title}</span>
         {sub && <span className="menu-sub">{sub}</span>}

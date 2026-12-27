@@ -7,7 +7,7 @@ import { patchFiles } from './patchFiles'
 import { Sidebar, type View } from './components/Sidebar'
 import { ActionBar } from './components/ActionBar'
 import { FinishReview } from './components/FinishReview'
-import { ClaudeLogo } from './components/ClaudeLogo'
+import { AGENT_LOGO, AgentLogo } from './components/AgentLogo'
 import { IconButton } from './components/ui'
 import { Icon } from './icons'
 import { Palette, type Command } from './components/Palette'
@@ -36,6 +36,7 @@ import { useReview } from './useReview'
 import { useBlame } from './useBlame'
 import { useViewedProgress } from './useViewedProgress'
 import { onSaveFailed } from './saveFailed'
+import { useAskAgent } from './useAskAgent'
 import { useStored } from './useStored'
 import { usePanels } from './panels'
 import { currentMatch, installSelectionMatches, selectedCode } from './selectionMatches'
@@ -117,6 +118,7 @@ export function App() {
   const [finishOpen, setFinishOpen] = useState(false)
   const sym = useSymbols()
   const [ask, setAsk] = useState({ open: false, nonce: 0 })
+  const agent = useAskAgent(ask.open)
   const openAsk = useCallback(() => {
     setAsk({ open: true, nonce: Date.now() })
     showPanel('ask')
@@ -627,7 +629,7 @@ export function App() {
   // a place asked for before the file's unchanged lines have arrived
   const [awaited, setAwaited] = useState<{ path: string; line: number } | null>(null)
 
-  // a place named in one of Claude's answers. Lines there are the new side's.
+  // a place named in one of the agent's answers. Lines there are the new side's.
   const goTo = useCallback(
     (path: string, line?: number) => {
       const file = wholeOf(path)
@@ -1000,11 +1002,11 @@ export function App() {
       { id: 'project', label: 'Browse project files', run: () => (setSideView('project'), openSide()) },
       { id: 'allcomments', label: 'Show every comment', run: () => (setSideView('comments'), openSide()) },
       { id: 'copy-agent', label: 'Copy unresolved comments as an AI agent prompt', run: () => copyForAgent() },
-      { id: 'ask', label: 'Ask Claude about this change', hint: 'i', run: openAsk },
+      { id: 'ask', label: `Ask ${agent.name} about this change`, hint: 'i', icon: AGENT_LOGO[agent.id], run: openAsk },
       { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
       { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
     ],
-    [style, wrapLines, setWrapLines, toggleStyle, setTheme, markReviewed, submitReview, setSideView, openSide, toggleSide, setScope, toView, viewShown, undoTick, goBack, copyForAgent, nextUnviewed, openAsk],
+    [style, wrapLines, setWrapLines, toggleStyle, setTheme, markReviewed, submitReview, setSideView, openSide, toggleSide, setScope, toView, viewShown, undoTick, goBack, copyForAgent, nextUnviewed, openAsk, agent.id, agent.name],
   )
 
   useKeys(
@@ -1222,9 +1224,9 @@ export function App() {
             // pressing it must not drop the selected code the question is about
             onMouseDown={(e) => e.preventDefault()}
             onClick={panelWidth.ask ? closeAsk : openAsk}
-            title="Ask Claude about this change  (i)"
+            title={`Ask ${agent.name} about this change  (i)`}
           >
-            <ClaudeLogo size={15} />
+            <AgentLogo agent={agent.id} size={15} />
             <span className="ask-word">Ask</span>
           </button>
           <FinishReview
@@ -1369,6 +1371,7 @@ export function App() {
       <AskPanel
         {...ask}
         {...frame('ask')}
+        agent={agent}
         onClose={closeAsk}
         chatKey={`lods:ask:${meta.repoName}:${meta.branch}`}
         commit={commit}

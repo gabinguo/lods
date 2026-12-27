@@ -23,8 +23,9 @@ DELETE /api/comments/:id
 GET    /api/viewed                  → {view: [entry]}
 PUT    /api/viewed                  {view, files: {path: entry|null}}   merged per file; a list replaces the view
 PUT    /api/base                    {base}           change what is reviewed
-POST   /api/ask                     {question, commit?, session?, context?, model?}   an answer, as server-sent events
-GET    /api/ask/models              → [{value, name, description, older}]
+POST   /api/ask                     {question, agent?, commit?, session?, context?, model?}   an answer, as server-sent events; agent is claude (the default), codex or agy
+GET    /api/ask/agents              → [{id, name}], the agents this machine has
+GET    /api/ask/models?agent=       → [{value, name, description, older}]
 POST   /api/review/submit           → {published}     publish every draft
 GET    /api/patchsets               → [{review, n, tree, at, label?}]  this branch's rounds
 POST   /api/patchsets               {label?}        mark a review round; with no label and nothing changed, answers the latest one with `same: true`

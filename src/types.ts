@@ -105,9 +105,18 @@ export interface AskContext {
   code?: string
 }
 
-/** a model the signed-in Claude account can use, as Claude Code lists it */
+/** a coding agent that can answer questions */
+export type AgentId = 'claude' | 'codex' | 'agy'
+
+/** one of them that this machine has */
+export interface AskAgent {
+  id: AgentId
+  name: string
+}
+
+/** a model the signed-in account can use, as its agent lists it */
 export interface AskModel {
-  /** what `--model` takes; 'default' leaves the choice to Claude Code */
+  /** what the agent's `--model` takes; 'default' leaves the choice to the agent */
   value: string
   name: string
   description: string

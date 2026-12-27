@@ -17,13 +17,13 @@
     "dev": "concurrently -k \"tsx watch src/cli.ts --no-open -p 4747\" \"vite\"",
     "build": "tsc -p tsconfig.server.json && chmod +x dist/cli.js && vite build",
     "prepare": "npm run build",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "typecheck": "concurrently -g \"tsc --noEmit\" \"tsc --noEmit -p tsconfig.server.json\"",
     "start": "node dist/cli.js",
-    "test": "tsx test.ts",
+    "test": "concurrently -g \"tsx test.ts\" \"tsx tests/agents/codex.ts\" \"tsx tests/agents/agy.ts\"",
     "e2e": "npm run build && node e2e/run.mjs",
     "coverage": "node e2e/coverage.mjs",
     "demo": "npm run build && node e2e/demo/record.mjs",
-    "check": "npm run typecheck && npm test"
+    "check": "concurrently -g npm:typecheck npm:test"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

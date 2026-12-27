@@ -231,7 +231,7 @@
 .symbol-menu, .hover-card { animation: menu-in .1s ease-out both; }
 @keyframes menu-in { from { opacity: 0; transform: translateY(-2px) } }
 
-/* ---- Ask Claude: questions about the change, beside it ---- */
+/* ---- Ask: questions about the change, beside it ---- */
 /* The reading surface, like the diff, not chrome: a page of notes where each
    question is a heading and its answer has the full width. The gutter grows
    once the panel is wider than a comfortable line, so the text never sprawls. */
@@ -243,7 +243,15 @@
 .ask-head { display: flex; align-items: center; gap: var(--s2); flex: none; height: 48px; box-sizing: border-box;
   padding: 0 var(--s2) 0 var(--s4); border-bottom: 1px solid var(--line); }
 .ask-head > svg { flex: none; }
-.ask-head h2 { flex: 1; margin: 0; font-size: var(--t-md); font-weight: 600; }
+.ask-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--t-md); font-weight: 600; }
+/* with several agents the title is where one is picked */
+.ask-agent { max-width: 100%; margin-left: calc(-1 * var(--s2)); gap: var(--s2); font-size: var(--t-md); font-weight: 600; }
+.ask-picked { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ask-agents { width: 272px; font-weight: 400; }
+.ask-agents .menu-item { gap: 10px; padding: 7px 8px; }
+.ask-agents .menu-icon { width: 20px; color: var(--fg); }
+.ask-agents .menu-title { font-weight: 500; }
+.menu-note { margin: var(--s1) 0 0; padding: 7px 8px 5px; border-top: 1px solid var(--line); font-size: var(--t-xs); color: var(--dim); }
 .ask-log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 
 /* nothing asked yet: the suggestions sit on the box they fill in for */
@@ -320,9 +328,9 @@ button.ask-place:active:not(:disabled) { transform: none; }
 .ask-chip button { box-shadow: none; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; }
 .ask-chip button:hover:not(:disabled) { background: var(--sel); color: var(--fg); }
 .ask-foot { display: flex; align-items: center; padding: 0 6px 6px; }
-.ask-model { min-width: 0; max-width: 220px; height: var(--h); padding-block: 0; padding-left: 6px; border-color: transparent; background-color: transparent;
-  field-sizing: content; text-overflow: ellipsis; font-size: var(--t-sm); color: var(--dim); }
-.ask-model:hover { border-color: transparent; background-color: var(--hover); color: var(--fg); }
+.ask-model { max-width: 240px; height: var(--h); padding: 0 6px; font-size: var(--t-sm); color: var(--dim); }
+.ask-model:is(:hover, [aria-expanded="true"]):not(:disabled) { color: var(--fg); }
+.ask-models { width: 300px; cursor: default; }
 .ask-send { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: var(--r-lg);
   background: var(--accent); box-shadow: none; color: var(--accent-fg); }
 .ask-send:hover:not(:disabled) { background: color-mix(in srgb, #fff 10%, var(--accent)); }

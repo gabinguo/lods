@@ -54,6 +54,8 @@ function big(dir) {
 }
 
 const BUILD = { branch, big }
+/** no agent at all, whatever this machine has: a test must never see, let alone run, a real one */
+export const noAgents = Object.fromEntries(['LODS_CLAUDE', 'LODS_CODEX', 'LODS_AGY'].map((k) => [k, join(here, 'no-such-agent')]))
 /** the folder of one fixture, building it when it is not there yet */
 export function fixture(name) {
   const dir = join(work, 'fixtures', name)

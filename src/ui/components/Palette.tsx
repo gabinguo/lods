@@ -3,13 +3,16 @@ import type { IconProps } from '@phosphor-icons/react'
 import { Overlay } from './Overlay'
 import { quickOpen, score, splitLine } from '../fuzzy'
 import { FileIcon } from '../fileIcon'
-import { ClaudeLogo } from './ClaudeLogo'
 import { Icon } from '../icons'
+
+type Glyph = ComponentType<IconProps>
 
 export interface Command {
   id: string
   label: string
   hint?: string
+  /** for one whose picture is not always the same */
+  icon?: Glyph
   run: () => void
 }
 
@@ -24,8 +27,6 @@ interface Props {
   onFile: (path: string, line?: number) => void
 }
 
-type Glyph = ComponentType<IconProps>
-
 /** one picture per command, the same one the action wears in the rail and the menus */
 const COMMAND_ICON: Record<string, Glyph> = {
   finish: Icon.check,
@@ -38,7 +39,6 @@ const COMMAND_ICON: Record<string, Glyph> = {
   'undo-viewed': Icon.reopen,
   back: Icon.arrowLeft,
   'copy-agent': Icon.copy,
-  ask: ClaudeLogo,
   wrap: Icon.enter,
   theme: Icon.themeSystem,
   side: Icon.explorer,
@@ -51,7 +51,7 @@ const COMMAND_ICON: Record<string, Glyph> = {
 
 // the layout command is named for the layout it switches to, so it shows that one
 const commandIcon = (c: Command): Glyph | undefined =>
-  c.id === 'split' ? (c.label.toLowerCase().endsWith('unified') ? Icon.unified : Icon.split) : COMMAND_ICON[c.id]
+  c.icon ?? (c.id === 'split' ? (c.label.toLowerCase().endsWith('unified') ? Icon.unified : Icon.split) : COMMAND_ICON[c.id])
 
 /** what each command acts on; the order inside a group is the order it lists in before you type */
 const GROUPS: [string, string[]][] = [

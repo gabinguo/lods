@@ -85,12 +85,21 @@ export function writeOpen(key: string, value: unknown) {
 // Letters typed in between would land on the page, where every one of them is
 // a review shortcut. Hold them instead, and hand them to the box that opens.
 let held: string | null = null
+/** the comment was sent before its box was there to hear it */
+let send = false
 /** the box they are for, and where in its text they go: only that one takes the focus when it is drawn */
 let wanted: { key: string; caret?: [number, number] } | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function onHeldKey(e: KeyboardEvent) {
-  if (held === null || e.metaKey || e.ctrlKey || e.altKey) return
+  // what follows a sent comment is meant for the review again
+  if (held === null || send) return
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+    send = true
+    e.preventDefault()
+    return e.stopImmediatePropagation()
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key === 'Escape') return release()
   let next = held
   if (e.key.length === 1) next += e.key
@@ -104,6 +113,7 @@ function onHeldKey(e: KeyboardEvent) {
 
 function release() {
   held = null
+  send = false
   clearTimeout(timer)
   window.removeEventListener('keydown', onHeldKey, true)
 }
@@ -140,9 +150,9 @@ export const holding = () => held !== null
 /** whether the box with this key was asked for, or was being typed in when its card was rebuilt */
 export const isWanted = (key: string) => wanted?.key === key
 
-/** what was typed while the box was opening, and where it goes; stops holding */
+/** what was typed while the box was opening, where it goes and whether it was sent; stops holding */
 export function takeHeldKeys() {
-  const taken = { typed: held ?? '', caret: wanted?.caret }
+  const taken = { typed: held ?? '', caret: wanted?.caret, send }
   release()
   wanted = null
   return taken
