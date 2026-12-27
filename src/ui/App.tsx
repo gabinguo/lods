@@ -48,6 +48,7 @@ import { Settings } from './components/Settings'
 import { ScopePanel } from './components/ScopePanel'
 import { EMPTY_SCOPE, isNarrowed, scoper, type Scope } from './scope'
 import { DiffSkeleton, Empty, FileBoundary, Toast } from './components/Chrome'
+import { ConfirmUnview } from './components/ConfirmUnview'
 import { Help } from './components/Help'
 import { Orphan } from './components/Orphan'
 import { AskPanel } from './components/AskPanel'
@@ -112,6 +113,7 @@ export function App() {
   const [scope, setScopeState] = useState<Scope>(EMPTY_SCOPE)
   const [scopeOpen, setScopeOpen] = useState(false)
   const [help, setHelp] = useState(false)
+  const [unviewOpen, setUnviewOpen] = useState(false)
   const [findFile, setFindFile] = useState(0)
   // the empty page's way into the side bar's list of bases
   const [askBase, setAskBase] = useState(0)
@@ -260,7 +262,7 @@ export function App() {
   // z takes the last tick back, and returns to where it was made
   const ticks = useRef<(Spot & { undo: () => void })[]>([])
   const ticked = useRef((_undo: () => void) => {})
-  const { loaded, unsaved, viewed, commitsRead, changedSinceViewed, toggleViewed, markShownViewed, hunks: hunksViewed, toggleHunk } = useViewedProgress(meta, commit, allFiles, files, scopedFiles, isNarrowed(scope) ? JSON.stringify(scope) : '', useCallback((undo: () => void) => ticked.current(undo), []))
+  const { loaded, unsaved, viewed, commitsRead, changedSinceViewed, toggleViewed, markShownViewed, unviewShown, hunks: hunksViewed, toggleHunk } = useViewedProgress(meta, commit, allFiles, files, scopedFiles, isNarrowed(scope) ? JSON.stringify(scope) : '', useCallback((undo: () => void) => ticked.current(undo), []))
 
   // Files read part of the way, for the places that count progress by the file:
   // a long file three hunks in is not the same as one not opened.
@@ -980,6 +982,12 @@ export function App() {
     markShownViewed()
     setToast(`${toView} file${toView > 1 ? 's' : ''} marked viewed: press z to undo`)
   }, [toView, markShownViewed])
+  const toUnview = files.length - toView
+  const unviewAll = useCallback(() => {
+    setUnviewOpen(false)
+    unviewShown()
+    setToast(`${toUnview} file${toUnview > 1 ? 's' : ''} no longer viewed: press z to undo`)
+  }, [toUnview, unviewShown])
 
   // The palette and the key map are the same actions reached two ways, so the
   // list is built from the handlers the keys already call.
@@ -992,6 +1000,7 @@ export function App() {
       { id: 'scope', label: 'Review scope: choose folders', hint: 'o', run: () => setScopeOpen(true) },
       { id: 'scope-clear', label: 'Review scope: everything', run: () => setScope(EMPTY_SCOPE) },
       { id: 'viewed-all', label: `Mark every file shown as viewed (${toView})`, run: viewShown },
+      { id: 'unview-all', label: `Unview every file shown (${toUnview})`, run: () => (toUnview ? setUnviewOpen(true) : setToast('no file shown is viewed')) },
       { id: 'undo-viewed', label: 'Take back the last viewed tick', hint: 'z', run: undoTick },
       { id: 'back', label: 'Go back to where you were before a jump', hint: '⌫', run: goBack },
       { id: 'next-unviewed', label: 'Go to the next file not viewed', hint: 'u', run: nextUnviewed },
@@ -1006,7 +1015,7 @@ export function App() {
       { id: 'settings', label: 'Settings', hint: ',', run: () => setSettings(true) },
       { id: 'help', label: 'Keyboard shortcuts', hint: '?', run: () => setHelp(true) },
     ],
-    [style, wrapLines, setWrapLines, toggleStyle, setTheme, markReviewed, submitReview, setSideView, openSide, toggleSide, setScope, toView, viewShown, undoTick, goBack, copyForAgent, nextUnviewed, openAsk, agent.id, agent.name],
+    [style, wrapLines, setWrapLines, toggleStyle, setTheme, markReviewed, submitReview, setSideView, openSide, toggleSide, setScope, toView, viewShown, toUnview, undoTick, goBack, copyForAgent, nextUnviewed, openAsk, agent.id, agent.name],
   )
 
   useKeys(
@@ -1448,6 +1457,7 @@ export function App() {
         }}
       />
       <ScopePanel open={scopeOpen} onClose={() => setScopeOpen(false)} paths={allFiles.map((f) => f.name)} scope={scope} onScope={setScope} />
+      <ConfirmUnview open={unviewOpen} count={toUnview} onClose={() => setUnviewOpen(false)} onConfirm={unviewAll} />
       <Help open={help} onClose={() => setHelp(false)} />
       <Palette files={scopedFiles.map((f) => f.name)} project={project} onOpen={loadProject} commands={commands} onFile={openAny} />
     </div>
