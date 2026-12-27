@@ -9,6 +9,7 @@ import { selectedCode } from '../selectionMatches'
 import type { useAskAgent } from '../useAskAgent'
 import { useStored } from '../useStored'
 import { AgentLogo } from './AgentLogo'
+import { AgentPicker, ModelPicker } from './AskPickers'
 import { Markdown } from './Markdown'
 import { CopyButton, IconButton } from './ui'
 
@@ -135,12 +136,6 @@ function Place({ context: c, onGo }: { context: AskContext; onGo?: Props['onGo']
     </span>
   )
 }
-
-const option = (m: AskModel) => (
-  <option key={m.value} value={m.value}>
-    {m.name}
-  </option>
-)
 
 /**
  * Questions about the change, answered by a coding agent of the reviewer's
@@ -339,36 +334,29 @@ export function AskPanel(p: Props) {
       onKeyDown={(e) => {
         if (e.key === 'Escape') p.onClose()
         // typing here is never one of the review's shortcuts; on a link or a button they still work
-        const typing = !!(e.target as Element).closest('textarea, input, select')
+        const typing = !!(e.target as Element).closest('textarea, input')
         if ((typing || e.key === 'Escape') && !e.metaKey && !e.ctrlKey) e.stopPropagation()
       }}
     >
       <div className="ask-grip" {...p.grip} />
       <header className="ask-head">
-        <AgentLogo agent={agent} size={16} />
         {p.agent.choices.length > 1 ? (
-          <>
-            <h2>Ask</h2>
-            <select
-              className="ask-agent"
-              value={agent}
-              aria-label="Agent"
-              title={chat.turns.length ? 'Another agent starts a new conversation' : undefined}
-              onChange={(e) => {
-                const id = e.target.value as AgentId
-                if (chat.turns.length) startOver(id)
-                else choose(id)
+          <h2>
+            <AgentPicker
+              agent={{ id: agent, name: who }}
+              choices={p.agent.choices}
+              talking={chat.turns.length > 0}
+              onPick={(id) => {
+                if (id !== agent) chat.turns.length ? startOver(id) : choose(id)
+                box.current?.focus()
               }}
-            >
-              {p.agent.choices.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </>
+            />
+          </h2>
         ) : (
-          <h2>Ask {who}</h2>
+          <>
+            <AgentLogo agent={agent} size={16} />
+            <h2>Ask {who}</h2>
+          </>
         )}
         {chat.turns.length > 0 && <IconButton icon={Icon.draft} label="Start a new conversation" onClick={() => (startOver(), box.current?.focus())} />}
         <IconButton icon={Icon.close} label="Close (Esc)" onClick={p.onClose} />
@@ -473,7 +461,7 @@ export function AskPanel(p: Props) {
           className="ask-box"
           // the whole box is the field: a press beside the text still lands in it
           onMouseDown={(e) => {
-            if ((e.target as Element).closest('button, select, textarea')) return
+            if ((e.target as Element).closest('button, .dropdown, textarea')) return
             e.preventDefault()
             box.current?.focus()
           }}
@@ -502,12 +490,7 @@ export function AskPanel(p: Props) {
             }}
           />
           <div className="ask-foot">
-            {models.length > 0 && (
-              <select className="ask-model" value={model} aria-label="Model" title={models.find((m) => m.value === model)?.description} onChange={(e) => saveModel(e.target.value)}>
-                {models.filter((m) => !m.older).map(option)}
-                {models.some((m) => m.older) && <optgroup label="Earlier models">{models.filter((m) => m.older).map(option)}</optgroup>}
-              </select>
-            )}
+            {models.length > 0 && <ModelPicker model={model} models={models} onPick={(m) => (saveModel(m), box.current?.focus())} />}
             {/* one button in both states, so the keyboard stays on it when an answer starts or ends */}
             <button
               type="button"
