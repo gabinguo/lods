@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="72" alt="">
+<img src="https://raw.githubusercontent.com/gabinguo/lods/main/docs/logo.svg" width="72" alt="">
 
 # lods
 
@@ -13,10 +13,11 @@ follow their code, go to definition, and a loop your coding agent can close.
 
 [![CI](https://github.com/gabinguo/lods/actions/workflows/ci.yml/badge.svg)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgabinguo%2Flods%2Fbadges%2Fcoverage.json)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/lods?color=0f62d6)](https://www.npmjs.com/package/lods)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f62d6)](LICENSE)
 [![Node 20+](https://img.shields.io/badge/node-20%2B-1a7f37)](https://nodejs.org)
 
-<img src="docs/media/demo.gif" width="100%" alt="Marking two files viewed, commenting on a retry loop with no upper limit, an agent fixing it and replying, then asking Claude a question about the change">
+<img src="https://raw.githubusercontent.com/gabinguo/lods/main/docs/media/demo.gif" width="100%" alt="Marking two files viewed, commenting on a retry loop with no upper limit, an agent fixing it and replying, then asking Claude a question about the change">
 
 </div>
 
@@ -25,12 +26,13 @@ follow their code, go to definition, and a loop your coding agent can close.
 In any git repository:
 
 ```bash
-npx github:gabinguo/lods          # what you have not committed yet
-npx github:gabinguo/lods main     # everything on this branch since main
+npx lods          # what you have not committed yet
+npx lods main     # everything on this branch since main
 ```
 
 Your browser opens on the first file. Press `v` when you have read it, `c` to
 comment, `?` for the rest. No account, and nothing is uploaded.
+To keep it: `npm install -g lods`.
 
 ## Why
 
@@ -52,8 +54,8 @@ corrections.
 ## What you get
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/review-dark.png">
-  <img src="docs/media/review-light.png" alt="A review: the files left on the left, one new file on the page, and a comment thread an agent has answered">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gabinguo/lods/main/docs/media/review-dark.png">
+  <img src="https://raw.githubusercontent.com/gabinguo/lods/main/docs/media/review-light.png" alt="A review: the files left on the left, one new file on the page, and a comment thread an agent has answered">
 </picture>
 
 **A queue, not a wall.** The side bar counts what is left. One file is on the
