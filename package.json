@@ -1,11 +1,14 @@
 {
-  "name": "lods",
+  "name": "@guokp/lods",
   "version": "0.1.0",
   "description": "Local, keyboard-first code review for git: one file at a time, comments that follow their code, go to definition, and a loop your coding agent can close.",
   "type": "module",
   "license": "MIT",
   "bin": {
     "lods": "dist/cli.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist",
