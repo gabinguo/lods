@@ -30,7 +30,8 @@ A change to how the page behaves comes with a browser test in `e2e/tests`.
 CI runs `npm run coverage` and fails when less than 98% of the lines ran;
 `npm run coverage -- --report --missing` lists the lines the last run left out.
 
-`npm run demo` takes the README's pictures again; it needs `ffmpeg`.
+`npm run demo` takes the README's pictures again. It needs `ffmpeg`, and macOS for
+the handwriting.
 
 ## Style
 
