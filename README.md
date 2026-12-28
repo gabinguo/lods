@@ -13,7 +13,7 @@ follow their code, go to definition, and a loop your coding agent can close.
 
 [![CI](https://github.com/gabinguo/lods/actions/workflows/ci.yml/badge.svg)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgabinguo%2Flods%2Fbadges%2Fcoverage.json)](https://github.com/gabinguo/lods/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/lods?color=0f62d6)](https://www.npmjs.com/package/lods)
+[![npm](https://img.shields.io/npm/v/%40guokp%2Flods?color=0f62d6)](https://www.npmjs.com/package/@guokp/lods)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f62d6)](LICENSE)
 [![Node 20+](https://img.shields.io/badge/node-20%2B-1a7f37)](https://nodejs.org)
 
@@ -26,13 +26,13 @@ follow their code, go to definition, and a loop your coding agent can close.
 In any git repository:
 
 ```bash
-npx lods          # what you have not committed yet
-npx lods main     # everything on this branch since main
+npx @guokp/lods          # what you have not committed yet
+npx @guokp/lods main     # everything on this branch since main
 ```
 
 Your browser opens on the first file. Press `v` when you have read it, `c` to
 comment, `?` for the rest. No account, and nothing is uploaded.
-To keep it: `npm install -g lods`.
+To keep it: `npm install -g @guokp/lods`, then run `lods`.
 
 ## Why
 
